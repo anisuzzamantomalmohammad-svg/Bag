@@ -162,6 +162,7 @@ function Shell() {
     if (p.type === 'record' && p.id) push('record', { id: p.id });
     if (p.type === 'payday') setTab('Home');
     if (p.type === 'upcoming') setTab('Upcoming', p.day ? { day: p.day } : {});
+    if (p.type === 'recap') setTab('Reports', { seg: 'spending', recap: p.month });
     if (p.type === 'add') { setTab('Home'); setTimeout(() => push('add', {}), 150); }
     if (p.type === 'reports') setTab('Reports');
     if (p.type === 'plan') setTab('Reports', { seg: 'budgets' });

@@ -11,7 +11,7 @@ import { Amount, Bubble, Button, Card, DaysRing, Empty, Icon, Row, Squish, T, us
 import { TabTint } from '../ui/parts';
 import { Section, comingRow, showComing } from './Home';
 import { comingUp, daysUntil, displayName, dueToAsk, itemEffect, itemRecord, live } from '../lib/ledger';
-import { forecast, isJar, marginOf } from '../lib/plan';
+import { forecast, isJar } from '../lib/plan';
 import { feel } from '../lib/feel';
 import { describe, nextDate, nextDates } from '../lib/repeats';
 import { DAY_NAMES, MONTHS_LONG, addDays, addMonths, fmtShort, lastDayOfMonth, parseYmd, today, ymd } from '../lib/dates';
@@ -65,7 +65,6 @@ export default function Upcoming({ nonce, day: startDay, filter: startFilter }) 
   const horizon = Math.max(45, daysUntil(now, monthEnd));
   const fc = useMemo(() => forecast(data, { flows, homePerUnit, now, days: horizon }), [flows, data.records, data.repeats, data.paydays, data.margin, homePerUnit, horizon]);
   const warnDays = (data.lowWarn && Number(data.lowWarn.days)) || 3;
-  const margin = marginOf(data);
   const dayCalc = (d) => {
     if (!fc) return;
     const x = fc.days[d];
@@ -74,20 +73,23 @@ export default function Upcoming({ nonce, day: startDay, filter: startFilter }) 
     const rows = [];
     if (x.today) rows.push({ label: "Today, after what you've spent so far", value: money(x.end), bold: true });
     else {
-      rows.push({ label: `End of ${fmtShort(addDays(d, -1), { weekday: true })}`, value: money(x.start) });
+      // Planned items are known; the rest is Bag's guess, so it gets a ≈.
+      rows.push({ label: `End of ${fmtShort(addDays(d, -1), { weekday: true })}`, value: `≈ ${money(x.start)}`, guess: true });
       x.items.forEach((it) => rows.push({ label: `${it.emoji} ${it.name}`, value: money(it.amount, { plus: it.amount > 0 }), tone: it.kind === 'gold' ? 'gold' : it.amount > 0 ? 'in' : 'out' }));
-      rows.push({ label: 'Everyday spending, your average', value: money(-fc.everyday), tone: 'out' });
-      rows.push({ label: 'End of the day', value: money(x.end), bold: true, tone: x.end < 0 ? 'out' : null });
+      rows.push({ label: 'Everyday spending', value: `≈ ${money(-fc.everyday)}`, tone: 'out', guess: true });
+      rows.push({ label: 'End of the day', value: `≈ ${money(x.end)}`, bold: true, tone: x.end < 0 ? 'out' : null, guess: true });
     }
     let note = null;
     let noteTone = null;
     if (!x.today && x.end < 0 && fc.firstNeg) {
       const warnOn = addDays(fc.firstNeg, -warnDays);
-      note = fc.firstNeg <= now ? `Below 0. ${nm} is below 0 already.` : warnOn > now ? `Below 0. Bag warns you on ${fmtShort(warnOn, { weekday: true })}.` : 'Below 0. Bag has warned you.';
+      note = fc.firstNeg <= now ? 'Below 0 already.' : warnOn > now ? `Below 0. Bag warns you on ${fmtShort(warnOn, { weekday: true })}.` : 'Below 0. Bag has warned you.';
       noteTone = 'out';
     }
-    const tail = `Everyday spending: your average a day from ${nm} over the last 4 weeks, not counting repeats.${margin.on && margin.accountId === fc.account.id ? ` 🛡 The ${money(margin.amount, { decimals: 0 })} margin is inside ${nm}, so it's counted here.` : ''}`;
-    nav.openSheet('info', { title: `${fmtShort(d, { weekday: true })} · ${nm}`, rows, note: note ? `${note}\n${tail}` : tail, noteTone });
+    const ei = fc.everydayInfo;
+    const left = ei.leftOut.length ? `, not counting ${ei.leftOut.slice(0, 3).join(', ')}${ei.leftOut.length > 3 ? ' and more' : ''}` : '';
+    const foot = x.today ? null : `Everyday spending: your average a day ${ei.mode === 'lastMonth' ? `in ${fmtShort(ei.from).replace(/^\d+ /, '')}` : `since ${fmtShort(ei.from)}`}${left}. Change it in Settings.`;
+    nav.openSheet('info', { title: `${fmtShort(d, { weekday: true })} · ${nm}`, rows, note, noteTone, foot });
   };
 
   // The grid for this month.
@@ -99,7 +101,65 @@ export default function Upcoming({ nonce, day: startDay, filter: startFilter }) 
   while (cells.length % 7) cells.push(null);
   const names = [0, 1, 2, 3, 4, 5, 6].map((i) => DAY_NAMES[(i + ws) % 7][0]);
   const dotColor = (k) => (k === 'gold' ? th.gold : k === 'in' ? th.in : th.out);
-  const canBack = month > now.slice(0, 7);
+  // Past days: the real end-of-day balance, worked back from today.
+  const first = useMemo(() => {
+    if (!fc) return now;
+    let f = now;
+    flows.forEach((x) => { if (x.accountId === fc.account.id && x.date < f) f = x.date; });
+    return f;
+  }, [flows, fc && fc.account.id]);
+  const past = useMemo(() => {
+    const out = {};
+    if (!fc) return out;
+    const aid = fc.account.id;
+    const from = `${month}-01`;
+    if (from > now) return out;
+    const byDay = {};
+    flows.forEach((f) => {
+      if (f.accountId !== aid || f.date > now) return;
+      (byDay[f.date] = byDay[f.date] || []).push(f);
+    });
+    // End of today is the balance now; each day before is that less the day after's moves.
+    let end = fc.start;
+    for (let d = now; d >= from; d = addDays(d, -1)) {
+      const list = byDay[d] || [];
+      const net = list.reduce((t, f) => t + f.home, 0);
+      if (d < now && d >= first) {
+        const kinds = new Set();
+        list.forEach((f) => {
+          const r = f.record || {};
+          if (r.type === 'transfer' && isJar(data.accounts[r.toAccountId]) && f.home < 0) kinds.add('gold');
+          else if (f.count === 'expense' || f.home < 0) kinds.add('out');
+          else if (f.home > 0) kinds.add('in');
+        });
+        out[d] = { end: Math.round(end * 100) / 100, start: Math.round((end - net) * 100) / 100, flows: list, kinds: [...kinds] };
+      }
+      end -= net;
+    }
+    return out;
+  }, [flows, fc && fc.start, month, first]);
+  const pastDay = (d) => {
+    const x = past[d];
+    if (!x) return;
+    const nm = fc.account.name;
+    const spent = x.flows.filter((f) => f.count === 'expense').reduce((t, f) => t - f.home, 0);
+    nav.openSheet('info', {
+      title: `${fmtShort(d, { weekday: true })} · ${nm}`,
+      rows: [
+        { label: 'Start of the day', value: money(x.start) },
+        ...x.flows.map((f) => {
+          const r = f.record || {};
+          const cat = data.categories[r.categoryId];
+          const toJar = r.type === 'transfer' && isJar(data.accounts[r.toAccountId]) && f.home < 0;
+          return { label: `${toJar ? '🫙' : r.type === 'transfer' ? '🔀' : cat && !cat.deleted ? cat.emoji : '🤝'} ${displayName(r, data) || 'Record'}`, value: money(f.home, { plus: f.home > 0 }), tone: toJar ? 'gold' : f.home > 0 ? 'in' : 'out', onPress: r.id ? () => nav.push('record', { id: r.id }) : undefined };
+        }),
+        { label: 'End of the day', value: money(x.end), bold: true, tone: x.end < 0 ? 'out' : null },
+        spent > 0 ? { label: 'Spent that day', value: money(spent), tone: 'out', dim: true } : null,
+      ],
+      note: x.flows.length ? null : 'Nothing in or out that day.',
+    });
+  };
+  const canBack = month > first.slice(0, 7);
   const canNext = month < addMonths(`${now.slice(0, 7)}-01`, 12).slice(0, 7);
 
   // The list: this month's (or everything coming up), each bill once a day.
@@ -175,15 +235,18 @@ export default function Upcoming({ nonce, day: startDay, filter: startFilter }) 
             <View key={w} style={{ flexDirection: 'row', marginTop: 3 }}>
               {cells.slice(w * 7, w * 7 + 7).map((d, i) => {
                 if (!d) return <View key={i} style={{ flex: 1 }} />;
-                const x = fc && fc.days[d];
+                const pd = past[d];
+                const x = pd || (fc && fc.days[d]);
                 const neg = x && x.end < 0;
                 const isToday = d === now;
-                const kinds = x ? [...new Set(x.items.map((it) => it.kind))].slice(0, 3) : [];
+                const real = isToday || !!pd;
+                const kinds = pd ? pd.kinds.slice(0, 3) : x ? [...new Set(x.items.map((it) => it.kind))].slice(0, 3) : [];
                 return (
-                  <Pressable key={d} onPress={() => { if (x) { feel.tap(); dayCalc(d); } }} accessibilityRole="button" accessibilityLabel={`${fmtShort(d, { weekday: true })}${x ? `, ${money(x.end)} at the end of the day` : ''}`}
-                    style={{ flex: 1, alignItems: 'center', paddingTop: 5, paddingBottom: 4, borderRadius: 10, gap: 1, borderWidth: isToday ? 1.5 : 0, borderColor: th.chipOn, backgroundColor: neg ? alpha(th.out, 0.12) : 'transparent', opacity: d < now ? 0.35 : 1 }}>
-                    <T size={13} weight={isToday ? 'semi' : 'regular'}>{parseYmd(d).getDate()}</T>
-                    <T size={9.5} weight={neg ? 'semi' : 'regular'} color={neg ? th.out : th.faint} numberOfLines={1}>{x ? Math.round(x.end).toLocaleString('en-NZ') : ' '}</T>
+                  <Pressable key={d} onPress={() => { if (pd) { feel.tap(); pastDay(d); } else if (x) { feel.tap(); dayCalc(d); } }} accessibilityRole="button" accessibilityLabel={`${fmtShort(d, { weekday: true })}${x ? `, ${money(x.end)} at the end of the day${real ? '' : ', a guess'}` : ''}`}
+                    style={{ flex: 1, alignItems: 'center', paddingTop: 5, paddingBottom: 4, borderRadius: 10, gap: 1, borderWidth: isToday ? 1.5 : 0, borderColor: th.chipOn, backgroundColor: neg ? alpha(th.out, 0.12) : pd ? th.soft : 'transparent', opacity: d < now && !pd ? 0.35 : 1 }}>
+                    <T size={13} weight={isToday ? 'semi' : 'regular'} color={pd ? th.muted : th.ink}>{parseYmd(d).getDate()}</T>
+                    {x && real ? <T size={isToday ? 10 : 9.5} weight={isToday || neg ? 'semi' : 'regular'} color={neg ? th.out : isToday ? th.ink : th.muted} numberOfLines={1}>{Math.round(x.end).toLocaleString('en-NZ')}</T>
+                      : <T size={9.5} weight={neg ? 'semi' : 'regular'} color={neg ? th.out : th.faint} numberOfLines={1} style={{ fontStyle: 'italic' }}>{x ? `≈${Math.round(x.end).toLocaleString('en-NZ')}` : ' '}</T>}
                     <View style={{ flexDirection: 'row', gap: 2, height: 4 }}>
                       {kinds.map((k) => <View key={k} style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: dotColor(k) }} />)}
                     </View>
@@ -192,8 +255,9 @@ export default function Upcoming({ nonce, day: startDay, filter: startFilter }) 
               })}
             </View>
           ))}
-          <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 14, marginTop: 8 }}>
-            {[['out', 'bill'], ['in', 'pay'], ['gold', 'save']].map(([k, l]) => (
+          <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 14, marginTop: 8, flexWrap: 'wrap' }}>
+            {fc ? <T size={11} color={th.faint}><T size={11} weight="semi">{Math.round(fc.start).toLocaleString('en-NZ')}</T> real · <T size={11} color={th.faint} style={{ fontStyle: 'italic' }}>≈ guess</T></T> : null}
+            {[['out', 'out'], ['in', 'in'], ['gold', 'jar']].map(([k, l]) => (
               <View key={k} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
                 <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: dotColor(k) }} />
                 <T size={11} color={th.faint}>{l}</T>

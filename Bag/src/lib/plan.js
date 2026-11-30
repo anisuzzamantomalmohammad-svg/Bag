@@ -3,8 +3,8 @@
 // "to spend" and "a day till payday", and what a check of an account expects.
 import { round2 } from './money';
 import { accountKind } from './look';
-import { addDays, daysBetween, inRange, parseYmd, today as todayYmd } from './dates';
-import { accountBalance, allFlows, comingUp, itemRecord, live, rateOf, upcomingUntil } from './ledger';
+import { addDays, daysBetween, inRange, parseYmd, today as todayYmd, ymd } from './dates';
+import { accountBalance, allFlows, categoryTotals, comingUp, incomeExpense, itemRecord, live, rateOf, upcomingUntil } from './ledger';
 
 /* ------------------------------ Groups ------------------------------ */
 
@@ -170,6 +170,35 @@ export function paydaysToConfirm(data, now = todayYmd()) {
   return paydaysBetween(data, addDays(now, -3), now).filter((x) => x.date >= since && !done[x.key] && later[x.key] !== now);
 }
 
+// Coming paydays as money in: the amount you set, or, if you didn't set one,
+// the average of your last 4 pays into that account. Skipped when a repeat
+// already brings the pay in, or the payday's been answered.
+export function paydayItems(data, from, until, { flows = allFlows(data), now = todayYmd() } = {}) {
+  const p = data.paydays || {};
+  if (p.how === 'varies') return [];
+  const done = data.paydayDone || {};
+  const usual = {};
+  const usualFor = (aid) => {
+    if (usual[aid] !== undefined) return usual[aid];
+    const pays = flows.filter((f) => f.count === 'income' && f.accountId === aid && f.categoryId === 'salary' && f.date <= now).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 4);
+    usual[aid] = pays.length ? round2(pays.reduce((t, f) => t + f.home, 0) / pays.length) : 0;
+    return usual[aid];
+  };
+  const out = [];
+  paydaysBetween(data, from, until).forEach((x) => {
+    if (done[x.key] || x.date < now) return;
+    const aid = x.item.accountId || defaultIn(data, 'bank');
+    if (!aid) return;
+    const viaRepeat = live(data.repeats).some((rep) => !rep.paused && rep.template && rep.template.type === 'income' && rep.template.categoryId === 'salary' && rep.template.accountId === aid);
+    if (viaRepeat) return;
+    const set = Number(x.item.amount) > 0;
+    const amount = set ? round2(Number(x.item.amount)) : usualFor(aid);
+    if (!(amount > 0)) return;
+    out.push({ key: x.key, date: x.date, accountId: aid, amount, name: x.item.name || 'Pay', guess: true });
+  });
+  return out;
+}
+
 // Spending money a day until the next payday: what's free now, less what's
 // due before then (rent, bills, planned savings), shared over the days.
 export function perDay(data, { flows = allFlows(data), homePerUnit, now = todayYmd() } = {}) {
@@ -207,19 +236,37 @@ export function watchedAccount(data) {
   return a && !a.deleted ? a : null;
 }
 
-// Your everyday spending from these accounts, a day: cash out over the last
-// 4 weeks, leaving out repeats and debt payments (those are in the plan).
-export function everydaySpend(data, accountIds, { flows = allFlows(data), now = todayYmd() } = {}) {
-  const from = addDays(now, -28);
+// Your everyday spending from these accounts, a day. Cash out over your
+// whole history (or just last month, Settings › Everyday spending) ÷ the
+// days, leaving out anything the plan already counts on its own day: every
+// category that has a repeat (rent, phone, subscriptions), records a repeat
+// made, and debt payments.
+export function everydayInfo(data, accountIds, { flows = allFlows(data), now = todayYmd() } = {}) {
   const want = new Set(accountIds);
-  let t = 0;
+  const planned = new Set(live(data.repeats).filter((r) => r.template && r.template.type === 'expense' && r.template.categoryId).map((r) => r.template.categoryId));
+  const mode = data.everyday === 'lastMonth' ? 'lastMonth' : 'all';
+  let from;
+  let to = now;
+  if (mode === 'lastMonth') {
+    const d = parseYmd(now);
+    from = ymd(new Date(d.getFullYear(), d.getMonth() - 1, 1));
+    to = ymd(new Date(d.getFullYear(), d.getMonth(), 0));
+  } else {
+    from = null;
+    flows.forEach((f) => { if (want.has(f.accountId) && f.date <= now && (!from || f.date < from)) from = f.date; });
+    if (!from) from = now;
+  }
+  let total = 0;
   flows.forEach((f) => {
-    if (f.count !== 'expense' || !want.has(f.accountId) || f.date <= from || f.date > now) return;
-    if (f.payment || (f.record && f.record.repeatId)) return;
-    t += -f.home;
+    if (f.count !== 'expense' || !want.has(f.accountId) || f.date < from || f.date > to) return;
+    if (f.payment || (f.record && f.record.repeatId) || planned.has(f.categoryId)) return;
+    total += -f.home;
   });
-  return round2(Math.max(0, t) / 28);
+  const days = Math.max(1, daysBetween(from, to) + 1);
+  const names = [...planned].map((id) => data.categories[id]).filter((c) => c && !c.deleted).map((c) => c.name.toLowerCase());
+  return { perDay: round2(Math.max(0, total) / days), total: round2(Math.max(0, total)), days, from, to, mode, leftOut: names };
 }
+export const everydaySpend = (data, accountIds, opts) => everydayInfo(data, accountIds, opts).perDay;
 
 // What a planned thing does to one account (home currency), or 0.
 function effectOn(r, accountId) {
@@ -238,7 +285,8 @@ export function forecast(data, { account, days = 70, flows = allFlows(data), hom
   const acc = account || watchedAccount(data);
   if (!acc) return null;
   const start = accountBalance(data, acc, { flows, homePerUnit }).home;
-  const everyday = everydaySpend(data, [acc.id], { flows, now });
+  const info = everydayInfo(data, [acc.id], { flows, now });
+  const everyday = info.perDay;
   const until = addDays(now, days);
   const byDay = {};
   const push = (d, it) => { (byDay[d] = byDay[d] || []).push(it); };
@@ -256,18 +304,12 @@ export function forecast(data, { account, days = 70, flows = allFlows(data), hom
       kind: toJar ? 'gold' : v > 0 ? 'in' : 'out', categoryId: r.categoryId,
     });
   });
-  // Paydays you told Bag about, unless a repeat already brings the pay in.
-  const p = data.paydays || {};
-  const done = data.paydayDone || {};
-  const payRepeat = live(data.repeats).some((rep) => !rep.paused && rep.template && rep.template.type === 'income' && rep.template.categoryId === 'salary' && rep.template.accountId === acc.id);
-  if (!payRepeat && p.how !== 'varies') {
-    paydaysBetween(data, addDays(now, 1), until).forEach((x) => {
-      const where = x.item.accountId || defaultIn(data, 'bank');
-      if (where !== acc.id || done[x.key] || !(Number(x.item.amount) > 0)) return;
-      push(x.date, { key: x.key, date: x.date, amount: round2(Number(x.item.amount)), name: x.item.name || 'Pay', emoji: '💼', kind: 'in', payday: true });
-    });
-  }
-  const out = { account: acc, everyday, start, days: {}, firstNeg: null };
+  // Paydays you told Bag about (the amount you gave, or your usual pay).
+  paydayItems(data, addDays(now, 1), until, { flows, now }).forEach((x) => {
+    if (x.accountId !== acc.id) return;
+    push(x.date, { key: x.key, date: x.date, amount: x.amount, name: x.name, emoji: '💼', kind: 'in', payday: true, guess: x.guess });
+  });
+  const out = { account: acc, everyday, everydayInfo: info, start, days: {}, firstNeg: null };
   out.days[now] = { start: null, end: round2(start), items: [], today: true };
   if (start < 0) out.firstNeg = now;
   let bal = start;
@@ -326,4 +368,60 @@ export function parseQuick(data, text) {
     accountId = (d && data.accounts[d] && !data.accounts[d].deleted ? d : null) || (last && data.accounts[last.accountId] && !data.accounts[last.accountId].deleted ? last.accountId : null) || defaultIn(data, 'cash') || defaultIn(data, 'bank');
   }
   return { amount, name, categoryId, accountId };
+}
+
+/* ------------------------------ Month recap ------------------------------ */
+
+// How a month went: cash in, cash out, kept, into the jars, the two biggest
+// categories, no-spend days, everyday spending.
+export function monthRecap(data, month, { flows = allFlows(data), now = todayYmd() } = {}) {
+  const [yy, mm] = month.split('-').map(Number);
+  const from = `${month}-01`;
+  const end = ymd(new Date(yy, mm, 0));
+  const to = end < now ? end : now;
+  const ie = incomeExpense(data, from, to, flows);
+  const cats = categoryTotals(data, from, to, 'expense', flows);
+  const total = cats.reduce((t, c) => t + c.total, 0) || 1;
+  const top = cats.slice(0, 2).map((c) => ({ ...c, cat: data.categories[c.categoryId] || null, pct: Math.round((c.total / total) * 100) }));
+  const spent = new Set();
+  flows.forEach((f) => { if (f.count === 'expense' && f.date >= from && f.date <= to) spent.add(f.date); });
+  const days = daysBetween(from, to) + 1;
+  const ev = live(data.accounts).filter((a) => !isJar(a)).map((a) => a.id);
+  const planned = new Set(live(data.repeats).filter((r) => r.template && r.template.type === 'expense').map((r) => r.template.categoryId));
+  let everyday = 0;
+  flows.forEach((f) => { if (f.count === 'expense' && f.date >= from && f.date <= to && ev.includes(f.accountId) && !planned.has(f.categoryId) && !f.payment && !(f.record && f.record.repeatId)) everyday -= f.home; });
+  return {
+    month, from, to, income: ie.income, expense: ie.expense, kept: round2(ie.income - ie.expense),
+    jars: savedIn(data, from, to, flows), top, noSpend: days - spent.size, days, everyday: round2(everyday / days),
+  };
+}
+
+/* ------------------------------ Jar goals ------------------------------ */
+
+// A jar's goal lives in data.goals with accountId = the jar: { name, target,
+// date (may be null), set, start }. How far along, how much a week gets you
+// there, and whether you're on track: what's in the jar now vs. a straight
+// line from when you set it to the date.
+export const jarGoal = (data, jar) => (jar ? live(data.goals || {}).find((g) => g.accountId === jar.id) || null : null);
+export function goalOf(data, jar, { flows = allFlows(data), homePerUnit, now = todayYmd() } = {}) {
+  const raw = jarGoal(data, jar);
+  if (!raw || !(Number(raw.target) > 0)) return null;
+  const g = { ...raw, amount: Number(raw.target), by: raw.date || null };
+  const have = Math.max(0, accountBalance(data, jar, { flows, homePerUnit }).native);
+  const target = Number(g.amount);
+  const left = round2(Math.max(0, target - have));
+  const share = Math.min(1, have / target);
+  if (!g.by || left <= 0) return { ...g, have, target, left, share, done: left <= 0, perWeek: null, weeks: null, track: null };
+  const days = Math.max(1, daysBetween(now, g.by));
+  const weeks = days / 7;
+  const perWeek = Math.ceil(left / weeks);
+  const perMonth = Math.ceil(left / Math.max(1, days / 30.44));
+  let track = null;
+  if (g.set && g.set < g.by) {
+    const span = Math.max(1, daysBetween(g.set, g.by));
+    const should = (Number(g.start) || 0) + (target - (Number(g.start) || 0)) * Math.min(1, daysBetween(g.set, now) / span);
+    track = have + 0.5 >= should ? 'on' : 'behind';
+  }
+  if (g.by < now) track = 'late';
+  return { ...g, have, target, left, share, done: false, perWeek, perMonth, weeks: Math.round(weeks), track };
 }

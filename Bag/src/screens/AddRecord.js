@@ -266,7 +266,7 @@ export default function AddRecord({ id, type: startType, prefill, upcoming: star
   const repeatLabel = preset === 'never' ? 'Never' : preset === 'custom' ? describe({ ...(customRule || {}), start: isDebt ? dueDate : date }) : preset[0].toUpperCase() + preset.slice(1);
 
   const kindColor = type === 'income' ? th.in : type === 'transfer' ? th.chipOn : isDebt ? PEOPLE_COLOR : th.out;
-  const onColor = th.mode === 'dark' ? '#0E131A' : '#FFFFFF';
+  const onColor = th.mode === 'dark' ? th.bg : '#FFFFFF';
   const shake = useRef(new Animated.Value(0)).current;
   const motion = !data.reduceMotion;
   useEffect(() => {

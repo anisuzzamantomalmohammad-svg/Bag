@@ -25,7 +25,7 @@ function placeLabels({ g, w, H, line, period, endXY, money, th, details }) {
   const width = (t) => t.length * 6.3;
   if (g.pastXY.length) {
     const sy = g.y(line.start);
-    out.push({ key: 'start', x: g.pastXY[0][0] + 8, anchor: 'start', y: sy - 8 < minY ? sy + 16 : sy - 8, text: money(line.start), color: th.warn });
+    out.push({ key: 'start', x: g.pastXY[0][0] + 8, anchor: 'start', y: sy - 8 < minY ? sy + 16 : sy - 8, text: money(line.start), color: th.faint });
   }
   const right = [];
   // Little left after today (end of the month): the end figures go left of
@@ -33,14 +33,14 @@ function placeLabels({ g, w, H, line, period, endXY, money, th, details }) {
   const rx = endXY[0] - g.lastXY[0] < 70 && g.lastXY[0] > 120 ? g.lastXY[0] - 14 : w - 4;
   if (line.fut.length > 1) {
     const near = Math.abs(endXY[0] - g.lastXY[0]) < 70 && Math.abs(endXY[1] - g.lastXY[1]) < 22;
-    right.push({ key: 'end', x: rx, anchor: 'end', y: rx < w - 4 ? endXY[1] - 12 : near ? endXY[1] + 20 : endXY[1] - 10, text: money(line.end), color: line.end < 0 ? th.out : th.muted });
+    right.push({ key: 'end', x: rx, anchor: 'end', y: rx < w - 4 ? endXY[1] - 12 : near ? endXY[1] + 20 : endXY[1] - 10, text: `${line.fut.some((p) => p.guess) ? '≈ ' : ''}${money(line.end)}`, color: line.end < 0 ? th.out : th.muted });
   }
   if (period && g.f2XY.length) {
     const e2 = g.f2XY[g.f2XY.length - 1];
     const v2 = line.fut[line.fut.length - 1].v - line.start;
     right.push({ key: 'end2', x: rx, anchor: 'end', y: e2[1] + 16, text: `${v2 >= 0 ? '+' : ''}${money(v2)}`, color: th.lineP || '#B79CF0' });
   }
-  if (g.goldD && details) right.push({ key: 'gold', x: g.goldEnd.x - 8, anchor: 'end', y: g.goldEnd.y - 8, text: `Saved ${money(g.goldEnd.v)}`, color: th.gold || '#F5C35B' });
+  if (g.goldD && details) right.push({ key: 'gold', x: g.goldEnd.x - 8, anchor: 'end', y: g.goldEnd.y - 8, text: `In jars ${money(g.goldEnd.v)}`, color: th.gold || '#F5C35B' });
   // Pins and today's dot are things to keep clear of.
   const avoid = [{ x: g.lastXY[0], y: g.lastXY[1], r: 9 }];
   g.pins.forEach((q) => avoid.push({ x: q.x, y: q.y, r: 12 }));
@@ -99,6 +99,8 @@ export default function BalanceLine({ line, ticks = [], onScrub, money, motion =
     };
     const all = [...line.pts, ...line.fut].map((p) => p.v);
     if (period) [...line.pts, ...line.fut].forEach((p) => all.push(p.v - line.start));
+    // The jars share the same scale, so 400 looks like 400 next to the balance.
+    if (gold && gold.length) gold.forEach((p) => all.push(p.v));
     let lo = Math.min(0, ...all);
     let hi = Math.max(...all);
     const sp = hi - lo || 1;
@@ -114,20 +116,17 @@ export default function BalanceLine({ line, ticks = [], onScrub, money, motion =
     const p2XY = period ? line.pts.map((p, i) => [pastXY[i][0], y(p.v - line.start)]) : [];
     const f2XY = period ? line.fut.map((p, i) => [futXY[i][0], y(p.v - line.start)]) : [];
     const targets = [...line.pts.map((p, i) => ({ ...p, x: pastXY[i][0], y: pastXY[i][1] })), ...line.fut.map((p, i) => ({ ...p, x: futXY[i][0], y: futXY[i][1] })).filter((p) => p.pin)];
-    // Savings: smooth curve, own scale, in the lower part of the chart.
+    // Savings: same scale as the balance, in steps (money goes in on a day).
     let goldD = null;
     let goldEnd = null;
     const gmax = gold && gold.length ? Math.max(...gold.map((p) => p.v)) : 0;
     if (gmax > 0) {
-      const gy = (v) => H - bot - 4 - (Math.max(0, v) / gmax) * (H - top - bot) * 0.42;
-      const P = gold.map((p) => [xOf(p), gy(p.v)]);
+      const P = gold.map((p) => [xOf(p), y(p.v)]);
       let d = `M${P[0][0].toFixed(1)} ${P[0][1].toFixed(1)}`;
-      for (let k = 0; k < P.length - 1; k += 1) {
-        const p0 = P[k - 1] || P[k], p1 = P[k], p2 = P[k + 1], p3 = P[k + 2] || p2;
-        d += ` C${(p1[0] + (p2[0] - p0[0]) / 6).toFixed(1)} ${(p1[1] + (p2[1] - p0[1]) / 6).toFixed(1)} ${(p2[0] - (p3[0] - p1[0]) / 6).toFixed(1)} ${(p2[1] - (p3[1] - p1[1]) / 6).toFixed(1)} ${p2[0].toFixed(1)} ${p2[1].toFixed(1)}`;
-      }
+      for (let k = 1; k < P.length; k += 1) d += ` L${P[k][0].toFixed(1)} ${P[k - 1][1].toFixed(1)} L${P[k][0].toFixed(1)} ${P[k][1].toFixed(1)}`;
       goldD = d;
-      goldEnd = { x: P[P.length - 1][0], y: P[P.length - 1][1], v: gold[gold.length - 1].v, area: `${d} L${P[P.length - 1][0].toFixed(1)} ${H - bot} L${P[0][0].toFixed(1)} ${H - bot} Z` };
+      const base = y(0).toFixed(1);
+      goldEnd = { x: P[P.length - 1][0], y: P[P.length - 1][1], v: gold[gold.length - 1].v, area: `${d} L${P[P.length - 1][0].toFixed(1)} ${base} L${P[0][0].toFixed(1)} ${base} Z` };
     }
     // 🏠 pins sit on the line; two close together stack instead of covering each other.
     const pins = [];
@@ -141,7 +140,7 @@ export default function BalanceLine({ line, ticks = [], onScrub, money, motion =
         if (py > H - bot - 10) py = Math.min(...near.map((q) => q.y)) - 22;
       }
       px = Math.min(w - 11, Math.max(11, px));
-      pins.push({ x: px, y: Math.max(top - 6, Math.min(H - bot - 10, py)), pin: p.pin, color: p.color, key: `pin${i}` });
+      pins.push({ x: px, y: Math.max(top - 6, Math.min(H - bot - 10, py)), pin: p.pin, color: p.payday ? 'IN' : p.color, key: `pin${i}` });
     });
     return { padL, padR, top, bot, y, xOf, pastXY, futXY, p2XY, f2XY, path, len: Math.max(1, len), lastXY, area, lo, targets, span, goldD, goldEnd, pins };
   }, [w, line, period, H, gold]);
@@ -214,10 +213,10 @@ export default function BalanceLine({ line, ticks = [], onScrub, money, motion =
           {period && g.p2XY.length ? <Circle cx={g.p2XY[g.p2XY.length - 1][0]} cy={g.p2XY[g.p2XY.length - 1][1]} r={4} fill={th.lineP || '#B79CF0'} /> : null}
           <Path d={g.path(g.futXY)} stroke={futColor} strokeWidth={2.2} fill="none" strokeLinecap="round" strokeDasharray="2 6" />
           {line.fut.length > 1 ? <Circle cx={endXY[0]} cy={endXY[1]} r={4} fill={futColor} /> : null}
-          {g.pastXY.length ? <Circle cx={g.pastXY[0][0]} cy={g.y(line.start)} r={4} fill={th.warn} /> : null}
+          {g.pastXY.length ? <Circle cx={g.pastXY[0][0]} cy={g.y(line.start)} r={4} fill={th.faint} /> : null}
           {g.pins.map((q) => (
             <G key={q.key}>
-              <Circle cx={q.x} cy={q.y} r={10} fill={th.pinBg} stroke={q.color || th.warn} strokeWidth={1.2} />
+              <Circle cx={q.x} cy={q.y} r={10} fill={th.pinBg} stroke={q.color === 'IN' ? th.in : q.color || th.warn} strokeWidth={1.2} />
               <SvgText x={q.x} y={q.y + 4} fontSize={10.5} textAnchor="middle">{q.pin}</SvgText>
             </G>
           ))}

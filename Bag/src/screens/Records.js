@@ -10,7 +10,7 @@ import { useNav } from '../nav';
 import { Bubble, Card, Chip, Chips, Field, Icon, Squish, T, useTheme, Press as Pressable } from '../ui/kit';
 import { IconButton, RecordRow, TabTint } from '../ui/parts';
 import { effectiveDate, filterRecords, flowsOf, isPending, live } from '../lib/ledger';
-import { groupOf } from '../lib/plan';
+import { groupOf, isJar } from '../lib/plan';
 import { Appear, Backdrop, Count } from '../ui/live';
 import { MONTHS_LONG, addMonths, fmtDate, lastDayOfMonth, parseYmd, periodOf, today } from '../lib/dates';
 import { round2 } from '../lib/money';
@@ -80,7 +80,21 @@ export default function Records({ nonce, q: startQ, counts: startCounts, from: s
       if (f.count === 'income') income += f.home;
       if (f.count === 'expense') expense -= f.home;
     }));
-    return { income: round2(income), expense: round2(expense) };
+    // Into the jars: moves from an everyday account into a jar (less any
+    // taken back out), for the accounts shown.
+    let jars = 0;
+    list.forEach((r) => {
+      if (r.type !== 'transfer' || isPending(r)) return;
+      const d = r.date;
+      if ((useFrom && d < useFrom) || (useTo && d > useTo)) return;
+      if (accSet && !accSet.has(r.accountId) && !accSet.has(r.toAccountId)) return;
+      const toJ = isJar(data.accounts[r.toAccountId]);
+      const fromJ = isJar(data.accounts[r.accountId]);
+      const v = (Number(r.amount) || 0) * (Number(r.rate) || 1);
+      if (toJ && !fromJ) jars += v;
+      if (fromJ && !toJ) jars -= v;
+    });
+    return { income: round2(income), expense: round2(expense), jars: round2(jars) };
   }, [list, accIds, useFrom, useTo]);
 
   // Opening balances show as a row on their date. They aren't cash in.
@@ -116,7 +130,10 @@ export default function Records({ nonce, q: startQ, counts: startCounts, from: s
   });
   const active = [type !== 'all', !!categoryId, !!accountId, !!counts].filter(Boolean).length;
   const clear = () => { setType('all'); setCategoryId(null); setAccountId(null); setGroup('all'); setCounts(null); };
-  const net = round2(totals.income - totals.expense);
+  // Looking at the jars themselves, money put in adds; anywhere else it's
+  // money that left for a jar.
+  const jarView = !!accIds && accIds.length > 0 && accIds.every((id) => isJar(data.accounts[id]));
+  const net = round2(totals.income - totals.expense + (jarView ? totals.jars : -totals.jars));
   const row = { minHeight: 50, flexDirection: 'row', alignItems: 'center', borderTopWidth: 1, borderTopColor: th.line };
 
   // A whole calendar month? Then the title is the month and ‹ › step through.
@@ -205,6 +222,8 @@ export default function Records({ nonce, q: startQ, counts: startCounts, from: s
       <Pressable onPress={() => setMore(!more)} accessibilityRole="button" accessibilityState={{ expanded: more }} accessibilityLabel={`Cash in ${totals.income}, cash out ${totals.expense}. Tap for more`} style={{ alignItems: 'center', paddingVertical: 2 }}>
         <T size={13}>
           <Count size={13} color={th.in} value={totals.income} fmt={(v) => `▲ ${app.money(v)}`} />
+          {totals.jars ? <T size={13} color={th.faint}>   ·   </T> : null}
+          {totals.jars ? <Count size={13} color={th.gold} value={totals.jars} fmt={(v) => `🫙 ${app.money(v)}`} /> : null}
           <T size={13} color={th.faint}>   ·   </T>
           <Count size={13} color={th.out} value={totals.expense} fmt={(v) => `▼ ${app.money(v)}`} />
         </T>
@@ -216,15 +235,17 @@ export default function Records({ nonce, q: startQ, counts: startCounts, from: s
             <Pressable onPress={() => { setCounts(counts === 'income' ? null : 'income'); setType('all'); }} accessibilityRole="button" accessibilityLabel="Show cash in only" hitSlop={6}>
               <T size={12.5} color={th.in} weight={counts === 'income' ? 'semi' : 'regular'}>Cash in only</T>
             </Pressable>
-            <T size={12.5} color={th.faint}>{net ? `Net ${app.money(net, { plus: net > 0 })}` : ''}</T>
+            {totals.jars ? <T size={12.5} color={th.gold}>Into jars</T> : <T size={12.5} color={th.faint}>{net ? `Net ${app.money(net, { plus: net > 0 })}` : ''}</T>}
             <Pressable onPress={() => { setCounts(counts === 'expense' ? null : 'expense'); setType('all'); }} accessibilityRole="button" accessibilityLabel="Show cash out only" hitSlop={6}>
               <T size={12.5} color={th.out} weight={counts === 'expense' ? 'semi' : 'regular'}>Cash out only</T>
             </Pressable>
           </View>
           <View style={{ flexDirection: 'row', height: 6, borderRadius: 3, overflow: 'hidden', gap: 3 }}>
             <View style={{ flex: Math.max(totals.income, 0.001), backgroundColor: th.in }} />
+            {totals.jars ? <View style={{ flex: Math.abs(totals.jars), backgroundColor: th.gold }} /> : null}
             <View style={{ flex: Math.max(totals.expense, 0.001), backgroundColor: th.out }} />
           </View>
+          {totals.jars && net ? <T size={12.5} color={th.muted} center>Net {app.money(net, { plus: net > 0 })}{jarView ? '' : ' after saving'}</T> : null}
         </View>
       ) : null}
       {cal && heat ? <HeatMonth from={from} to={to} heat={heat} pick={dayPick} onPick={jumpTo} ws={data.weekStart === 0 ? 0 : data.weekStart || 1} /> : null}
@@ -300,7 +321,12 @@ export default function Records({ nonce, q: startQ, counts: startCounts, from: s
         }
         renderItem={({ item, index }) => {
           let dayNet = 0;
-          item.records.forEach((r) => flowsOf(r).forEach((f) => { if (f.count && f.date === item.date) dayNet += f.home; }));
+          // Looking at some accounts: everything that moved in or out of them
+          // that day, moves into a jar too. Looking at All: only what counts.
+          item.records.forEach((r) => flowsOf(r).forEach((f) => {
+            if (f.date !== item.date || isPending(r)) return;
+            if (accSet) { if (accSet.has(f.accountId)) dayNet += f.home; } else if (f.count) dayNet += f.home;
+          }));
           const hl = dayPick === item.date;
           return (
             <Appear delay={60 + Math.min(index, 7) * 55} off={index > 7} style={{ paddingLeft: 20 }}>
@@ -310,7 +336,7 @@ export default function Records({ nonce, q: startQ, counts: startCounts, from: s
                 <T size={12.5} weight={hl ? 'semi' : 'regular'} color={hl ? th.ink : th.muted}>{fmtDate(item.date, { weekday: true, year: item.date.slice(0, 4) !== today().slice(0, 4) })}</T>
                 {dayNet ? <T size={12.5} color={th.faint}>{dayNet > 0 ? '▲' : '▼'} {app.money(round2(dayNet), { plus: dayNet > 0 })}</T> : null}
               </View>
-              {item.records.map((r, i) => <RecordRow key={r.id} record={r} first={i === 0} onPress={() => nav.push('record', { id: r.id })} select={picked ? { mode: true, on: !!picked[r.id], toggle } : null} onSelectStart={startSelect} />)}
+              {item.records.map((r, i) => <RecordRow key={r.id} record={r} first={i === 0} side={accSet} onPress={() => nav.push('record', { id: r.id })} select={picked ? { mode: true, on: !!picked[r.id], toggle } : null} onSelectStart={startSelect} />)}
               {item.openings.map((a) => (
                 <Squish key={a.id} onPress={() => nav.push('account', { id: a.id })} accessibilityLabel={`Opening balance of ${a.name}`} style={{ minHeight: 60, flexDirection: 'row', alignItems: 'center', gap: 13, paddingVertical: 8 }}>
                   <Bubble emoji="🏁" color="#9AA7B6" />
@@ -326,7 +352,7 @@ export default function Records({ nonce, q: startQ, counts: startCounts, from: s
         }}
       />
       {picked ? (
-        <View style={{ position: 'absolute', left: 12, right: 12, bottom: insets.bottom + 86, backgroundColor: th.mode === 'dark' ? '#1E2733' : '#FFFFFF', borderRadius: 22, padding: 12, gap: 10, shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 12, zIndex: 30 }}>
+        <View style={{ position: 'absolute', left: 12, right: 12, bottom: insets.bottom + 86, backgroundColor: th.mode === 'dark' ? th.soft : '#FFFFFF', borderRadius: 22, padding: 12, gap: 10, shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 12, zIndex: 30 }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
             <T size={13} color={th.muted}><T size={13} weight="semi">{ids.length}</T> picked</T>
             <T size={13} weight="semi" color={selTotal < 0 ? th.out : th.in}>{app.money(selTotal, { plus: selTotal > 0 })}</T>

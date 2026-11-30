@@ -14,7 +14,7 @@
 // Every amount is stored in its own currency with the rate to the home
 // currency saved on the record, so old totals never change with today's rate.
 import { round2 } from './money';
-import { addDays, inRange, monthKeys, lastDayOfMonth, periodOf, today as todayYmd, weekStartOf } from './dates';
+import { addDays, addMonths, daysBetween, inRange, monthKeys, lastDayOfMonth, periodOf, today as todayYmd, weekStartOf } from './dates';
 import { nextDates } from './repeats';
 
 export const TYPES = ['expense', 'income', 'iowe', 'owed', 'transfer'];
@@ -405,7 +405,13 @@ export function budgetStatus(data, budget, { now = todayYmd(), flows = allFlows(
   const paidCount = flows.filter((f) => f.count === 'expense' && f.categoryId === budget.categoryId && inRange(f.date, from, to)).length;
   const pct = limit > 0 ? spent / limit : 0;
   const state = pct > 1 ? 'over' : pct >= 0.8 ? 'warn' : 'ok';
-  return { from, to, limit, spent, planned: round2(planned), plannedCount, paidCount, left: round2(limit - spent), pct, state, period };
+  // A day: what's left (less bills still to come) shared over the days left,
+  // counted from the start of today, and what's left of that today.
+  const daysLeft = Math.max(1, Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${now}T00:00:00Z`)) / 86400000) + 1);
+  const spentToday = spentIn(now, now);
+  const perDay = round2(Math.max(0, limit - (spent - spentToday) - planned) / daysLeft);
+  const todayLeft = round2(perDay - spentToday);
+  return { from, to, limit, spent, planned: round2(planned), plannedCount, paidCount, left: round2(limit - spent), pct, state, period, daysLeft, perDay, spentToday, todayLeft };
 }
 
 /* ------------------------------ Reports ------------------------------ */
@@ -529,7 +535,7 @@ export function otherMoves(from, to, flows) {
 // pts: one per day from `from` to `now`, each with what happened that day.
 // fut: the drops still to come up to `until`, from Upcoming (overdue ones
 // land just after today). Opening balances count on their own day.
-export function balanceLine(data, { flows = allFlows(data), from, now, until, accountId = null, accountIds = null } = {}) {
+export function balanceLine(data, { flows = allFlows(data), from, now, until, accountId = null, accountIds = null, extra = [] } = {}) {
   const want = accountIds ? new Set(accountIds) : accountId ? new Set([accountId]) : null;
   const accs = live(data.accounts).filter((a) => !want || want.has(a.id));
   const ids = new Set(accs.map((a) => a.id));
@@ -560,7 +566,17 @@ export function balanceLine(data, { flows = allFlows(data), from, now, until, ac
   if (until && until >= now) {
     const up = upcomingUntil(data, until, now);
     let f = v;
-    up.items.forEach((it) => {
+    // Paydays (and anything else planned elsewhere) join the list in date order.
+    const pays = (extra || []).filter((x) => x.date <= until && (!want || want.has(x.accountId))).map((x) => ({ date: x.date, pay: x }));
+    const all = [...up.items, ...pays].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    all.forEach((it) => {
+      if (it.pay) {
+        const at = it.date < now ? now : it.date;
+        fut.push({ date: at, v: round2(f) });
+        f += it.pay.amount;
+        fut.push({ date: at, v: round2(f), pin: '💼', color: null, amount: it.pay.amount, name: it.pay.name, due: it.date, guess: true, payday: true });
+        return;
+      }
       const r = itemRecord(it);
       if (want && !want.has(r.accountId) && !want.has(r.toAccountId)) return;
       const e = r.type === 'transfer' && want ? (want.has(r.accountId) ? -1 : 0) * (Number(r.amount) || 0) + (want.has(r.toAccountId) ? 1 : 0) * (Number(r.amount) || 0) : itemEffect(it);
@@ -617,4 +633,45 @@ export function findDuplicate(data, draft) {
   return liveRecords(data).find((r) => r.type === draft.type && r.date === draft.date
     && Math.round((Number(r.amount) || 0) * 100) === amt
     && String(r.name || '').trim().toLowerCase() === name) || null;
+}
+
+// More or less than before: the stretch just before this one, and your
+// average over the (up to) 6 stretches before it, in total and per category.
+// A whole month steps by months; anything else steps by its own length.
+export function compareStretch(data, from, to, count = 'expense', { flows = allFlows(data), n = 6 } = {}) {
+  if (!from || !to) return null;
+  const wholeMonth = from.slice(8) === '01' && to === lastDayOfMonth(from.slice(0, 7));
+  const len = daysBetween(from, to) + 1;
+  const back = (k) => (wholeMonth
+    ? { from: addMonths(from, -k), to: lastDayOfMonth(addMonths(from, -k).slice(0, 7)) }
+    : { from: addDays(from, -len * k), to: addDays(to, -len * k) });
+  let firstDate = null;
+  flows.forEach((f) => { if (f.count && (!firstDate || f.date < firstDate)) firstDate = f.date; });
+  const stretches = [];
+  for (let k = 1; k <= n; k += 1) {
+    const st = back(k);
+    if (!firstDate || st.to < firstDate) break;
+    stretches.push(st);
+  }
+  if (!stretches.length) return null;
+  const sumOf = (st) => {
+    const m = {};
+    let t = 0;
+    flows.forEach((f) => {
+      if (f.count !== count || f.date < st.from || f.date > st.to) return;
+      const v = Math.abs(f.home);
+      t += v;
+      const c = f.categoryId || 'none';
+      m[c] = (m[c] || 0) + v;
+    });
+    return { total: round2(t), cats: m };
+  };
+  const sums = stretches.map(sumOf);
+  const avgCats = {};
+  sums.forEach((s) => Object.entries(s.cats).forEach(([c, v]) => { avgCats[c] = (avgCats[c] || 0) + v / sums.length; }));
+  Object.keys(avgCats).forEach((c) => { avgCats[c] = round2(avgCats[c]); });
+  return {
+    wholeMonth, prev: stretches[0], prevTotal: sums[0].total, prevCats: sums[0].cats,
+    avgTotal: round2(sums.reduce((t, s) => t + s.total, 0) / sums.length), avgCats, count: sums.length,
+  };
 }

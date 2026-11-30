@@ -12,19 +12,53 @@ import Svg, { Circle, Defs, G, Line, LinearGradient, Path, Stop, Text as SvgText
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 import { useApp } from '../state/store';
 import { useNav } from '../nav';
-import { Amount, Balance, Card, Chip, F, Icon, Row, Seg, Squish, T, useTheme, Press as Pressable } from '../ui/kit';
+import { Amount, Balance, Button, Card, Chip, F, Icon, Row, Seg, Squish, T, useTheme, Press as Pressable } from '../ui/kit';
 import { TabTint } from '../ui/parts';
 import { Budgets, Goals } from './Plan';
 import { alpha, catColor, tint } from '../lib/look';
-import { accountBalance, balanceAtMonthEnds, categoryTotals, live, liveRecords, moneyLines, monthlySeries, openingHome, totalBalance, upcomingUntil, weeklySeries } from '../lib/ledger';
+import { accountBalance, balanceAtMonthEnds, categoryTotals, compareStretch, live, liveRecords, moneyLines, monthlySeries, openingHome, totalBalance, upcomingUntil, weeklySeries } from '../lib/ledger';
 import { MONTHS, addDays, addMonths, fmtDate, fmtShort, lastDayOfMonth, monthLabel, parseYmd, periodOf, today } from '../lib/dates';
 import { fmtApprox, round2 } from '../lib/money';
-import { jars, savedIn, savedLine } from '../lib/plan';
+import { jars, monthRecap, savedIn, savedLine } from '../lib/plan';
 import { Appear, Backdrop, Tilt, useShown } from '../ui/live';
 
 const short = (s) => { const d = parseYmd(s); return `${d.getDate()} ${MONTHS[d.getMonth()]}`; };
 
-export default function Reports({ nonce, seg: startSeg }) {
+// The 1st-of-the-month notification opens here: how that month went.
+function RecapCard({ month, onClose, onSee }) {
+  const app = useApp();
+  const th = useTheme();
+  const { data, flows, money } = app;
+  const x = useMemo(() => monthRecap(data, month, { flows }), [month, flows]);
+  const tile = (label, value, color, bg) => (
+    <View style={{ flex: 1, minWidth: '45%', backgroundColor: bg, borderRadius: 14, paddingVertical: 10, paddingHorizontal: 12 }}>
+      <T size={12} color={th.muted}>{label}</T>
+      <T serif size={22} color={color}>{value}</T>
+    </View>
+  );
+  return (
+    <Card style={{ gap: 10 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+        <T serif size={22} style={{ flex: 1 }}>{monthLabel(month, true)}</T>
+        <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" hitSlop={10} style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center' }}><Icon name="x" size={18} color={th.faint} /></Pressable>
+      </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {tile('Cash in', money(x.income, { decimals: 0 }), th.in, alpha(th.in, 0.12))}
+        {tile('Cash out', money(x.expense, { decimals: 0 }), th.out, alpha(th.out, 0.12))}
+        {tile(x.kept >= 0 ? 'Kept' : 'Overspent', money(x.kept, { decimals: 0, plus: x.kept > 0 }), th.ink, th.soft)}
+        {tile('Into the jars', money(x.jars, { decimals: 0, plus: x.jars > 0 }), th.gold, alpha(th.gold, 0.12))}
+      </View>
+      <View>
+        {x.top.map((c, i) => <Row key={c.categoryId} first={i === 0} label={`${i ? 'Then' : 'Biggest'}: ${c.cat ? `${c.cat.emoji} ${c.cat.name}` : 'Other'}`} value={`${money(c.total, { decimals: 0 })} · ${c.pct}%`} chevron={false} />)}
+        <Row label="No-spend days" value={`${x.noSpend} of ${x.days}`} chevron={false} />
+        <Row label="Everyday spending" value={`≈ ${money(x.everyday, { decimals: 0 })} a day`} chevron={false} />
+      </View>
+      <Button label={`See ${monthLabel(month, true).split(' ')[0]} below`} kind="secondary" onPress={onSee} />
+    </Card>
+  );
+}
+
+export default function Reports({ nonce, seg: startSeg, recap: startRecap }) {
   const app = useApp();
   const nav = useNav();
   const th = useTheme();
@@ -34,7 +68,8 @@ export default function Reports({ nonce, seg: startSeg }) {
   const [sel, setSel] = useState(null);
   const [showIncome, setShowIncome] = useState(false);
   const [tab, setTab] = useState(startSeg || 'spending');
-  useEffect(() => { if (nonce && startSeg) setTab(startSeg); }, [nonce]);
+  const [recap, setRecap] = useState(startRecap || null);
+  useEffect(() => { if (nonce && startSeg) setTab(startSeg); if (nonce) setRecap(startRecap || null); }, [nonce]);
   const now = today();
   const ws = data.weekStart === 0 ? 0 : data.weekStart || 1;
 
@@ -59,6 +94,14 @@ export default function Reports({ nonce, seg: startSeg }) {
     return cum.slice(-12);
   }, [view, flows, first, ws]);
 
+  // From the recap card: jump to that month.
+  const [pick, setPick] = useState(null);
+  useEffect(() => {
+    if (!pick || view !== 'monthly') return;
+    const i = series.findIndex((p) => p.key === pick);
+    if (i >= 0) setSel(i);
+    setPick(null);
+  }, [pick, view, series]);
   const idx = sel !== null && sel < series.length ? sel : series.length - 1;
   const point = series[idx] || { income: 0, expense: 0, from: now, to: now };
   const pFrom = view === 'cumulative' ? null : point.from;
@@ -99,14 +142,14 @@ export default function Reports({ nonce, seg: startSeg }) {
 
   const cats = useMemo(() => categoryTotals(data, pFrom, pTo, showIncome ? 'income' : 'expense', flows), [pFrom, pTo, flows, showIncome]);
   // The same stretch before this one, for "▲ 62" on the top cards.
-  const prevPoint = view !== 'cumulative' && idx > 0 ? series[idx - 1] : null;
-  const prevCats = useMemo(() => {
-    if (!prevPoint) return null;
-    const m = {};
-    categoryTotals(data, prevPoint.from, prevPoint.to, showIncome ? 'income' : 'expense', flows).forEach((c) => { m[c.categoryId] = c.total; });
-    return m;
-  }, [prevPoint && prevPoint.from, flows, showIncome]);
-  const catSum = cats.reduce((t, c) => t + c.total, 0) || 1;
+  // More or less than the stretch before, and than your average.
+  const cmp = useMemo(() => (view === 'cumulative' || !pFrom ? null : compareStretch(data, pFrom, pTo, showIncome ? 'income' : 'expense', { flows })), [pFrom, pTo, flows, showIncome, view]);
+  const prevCats = cmp ? cmp.prevCats : null;
+  const cmpName = cmp ? (view === 'weekly' ? 'last week' : monthLabel(cmp.prev.from.slice(0, 7)).split(' ')[0]) : '';
+  const diffText = (d, small) => (Math.abs(d) < 1 ? 'same' : `${d > 0 ? '▲' : '▼'} ${app.money(Math.abs(d), { decimals: 0 })}${small ? '' : d > 0 ? ' more' : ' less'}`);
+  const diffColor = (d) => (Math.abs(d) < 1 ? th.faint : (d > 0) !== showIncome ? th.out : th.in);
+  const catSumAll = round2(cats.reduce((t, c) => t + c.total, 0));
+  const catSum = catSumAll || 1;
   // Tags on the records in this stretch.
   const tagList = useMemo(() => {
     const m = {};
@@ -158,6 +201,7 @@ export default function Reports({ nonce, seg: startSeg }) {
         <Seg items={[{ id: 'spending', label: 'Spending' }, { id: 'budgets', label: 'Budgets' }, { id: 'savings', label: 'Savings' }]} value={tab === 'goals' ? 'savings' : tab} onChange={setTab} />
         {tab === 'budgets' ? <Budgets /> : tab === 'goals' || tab === 'savings' ? <><SavingsReport /><Goals /></> : (
         <>
+        {recap ? <RecapCard month={recap} onClose={() => setRecap(null)} onSee={() => { setPick(recap); setRecap(null); if (view !== 'monthly') setView('monthly'); }} /> : null}
         <Seg small style={{ alignSelf: 'center', width: 240 }} items={[{ id: 'weekly', label: 'Week' }, { id: 'monthly', label: 'Month' }, { id: 'cumulative', label: 'Total' }]} value={view} onChange={setView} />
         {view !== 'cumulative' ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: -4 }}>
@@ -172,7 +216,21 @@ export default function Reports({ nonce, seg: startSeg }) {
           <Chip label="Cash out" on={!showIncome} onPress={() => setShowIncome(false)} />
           <Chip label="Cash in" on={showIncome} onPress={() => setShowIncome(true)} />
         </View>
-        {slices.length ? <Appear delay={160}><Donut slices={slices} label={showIncome ? 'CASH IN' : 'CASH OUT'} money={app.money} onOpen={(k) => k !== 'other' && k !== 'none' && nav.push('category', { id: k, from: pFrom, to: pTo })} /></Appear>
+        {cmp ? (
+          <Card pad={12} style={{ gap: 4 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+              <T size={13}>vs {cmpName}{point.partial ? ' (so far)' : ''}</T>
+              <T size={13} weight="medium" color={diffColor(catSumAll - cmp.prevTotal)}>{diffText(round2(catSumAll - cmp.prevTotal))}</T>
+            </View>
+            {cmp.count > 1 ? (
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                <T size={13}>vs your average {view === 'weekly' ? 'week' : 'month'}</T>
+                <T size={13} weight="medium" color={diffColor(catSumAll - cmp.avgTotal)}>{diffText(round2(catSumAll - cmp.avgTotal))}</T>
+              </View>
+            ) : null}
+          </Card>
+        ) : null}
+        {slices.length ? <Appear delay={160}><Donut prev={prevCats} up={!showIncome} slices={slices} label={showIncome ? 'CASH IN' : 'CASH OUT'} money={app.money} onOpen={(k) => k !== 'other' && k !== 'none' && nav.push('category', { id: k, from: pFrom, to: pTo })} /></Appear>
           : <T size={14} color={th.faint}>{showIncome ? 'No cash in' : 'No cash out'} {view === 'cumulative' ? 'yet' : 'in this period'}</T>}
 
         {cats.length ? (
@@ -188,7 +246,9 @@ export default function Reports({ nonce, seg: startSeg }) {
                 const pct = Math.round((c.total / catSum) * 100);
                 const before = prevCats ? prevCats[c.categoryId] : undefined;
                 const diff = before === undefined ? null : round2(c.total - before);
-                const prevName = prevPoint ? (view === 'weekly' ? 'last week' : monthLabel(prevPoint.key)) : '';
+                const prevName = cmpName;
+                const avg = cmp ? cmp.avgCats[c.categoryId] : undefined;
+                const vsAvg = avg === undefined ? null : round2(c.total - avg);
                 return (
                   <Squish key={c.categoryId} onPress={() => cat && !cat.deleted && nav.push('category', { id: c.categoryId, from: pFrom, to: pTo })} accessibilityLabel={`${cat ? cat.name : 'No category'}, ${app.money(c.total)}, ${pct}%`}
                     style={{ width: 142, borderRadius: 20, padding: 13, gap: 6, backgroundColor: alpha(col, 0.12), borderWidth: 1, borderColor: alpha(col, 0.3) }}>
@@ -196,7 +256,8 @@ export default function Reports({ nonce, seg: startSeg }) {
                     <T size={13} color={th.muted} numberOfLines={1}>{cat && !cat.deleted ? cat.name : 'No category'}</T>
                     <T serif size={22}>{app.money(c.total, { decimals: 0 })}</T>
                     <View style={{ height: 4, borderRadius: 2, backgroundColor: alpha(col, 0.18), overflow: 'hidden' }}><View style={{ width: `${pct}%`, height: '100%', backgroundColor: col }} /></View>
-                    <T size={11.5} color={th.faint} numberOfLines={1}>{pct}%{prevCats ? ' · ' : ''}{!prevCats ? '' : diff === null ? 'new' : Math.abs(diff) < 1 ? `same as ${prevName}` : <T size={11.5} color={(diff > 0) !== showIncome ? th.out : th.in}>{diff > 0 ? '▲' : '▼'} {app.money(Math.abs(diff), { decimals: 0 })}</T>}</T>
+                    <T size={11.5} color={th.faint} numberOfLines={1}>{pct}%{prevCats ? ' · ' : ''}{!prevCats ? '' : diff === null ? 'new' : Math.abs(diff) < 1 ? `same as ${prevName}` : <T size={11.5} color={diffColor(diff)}>{diffText(diff, true)} vs {prevName}</T>}</T>
+                    {cmp && cmp.count > 1 ? <T size={11.5} color={vsAvg === null ? th.faint : diffColor(vsAvg)} numberOfLines={1}>{vsAvg === null ? 'new' : Math.abs(vsAvg) < 1 ? 'same as your avg' : `${diffText(vsAvg, true)} vs avg`}</T> : null}
                   </Squish>
                 );
               })}
@@ -245,7 +306,7 @@ export default function Reports({ nonce, seg: startSeg }) {
             <T size={14} weight="semi">{app.money(sum.end)}</T>
           </View>
           <View style={{ alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 4, borderRadius: 999, backgroundColor: alpha(net >= 0 ? th.in : th.out, 0.12), marginTop: 2 }}>
-            <T size={12.5} weight="semi" color={net >= 0 ? th.in : th.out}>{net >= 0 ? 'Saved' : 'Overspent'} {app.money(net, { plus: net > 0 })}</T>
+            <T size={12.5} weight="semi" color={net >= 0 ? th.in : th.out}>{net >= 0 ? 'Kept' : 'Overspent'} {app.money(net, { plus: net > 0 })}</T>
           </View>
         </Card>
 
@@ -286,27 +347,22 @@ function MoneyGraph({ lines, word, total, money, motion, saved }) {
     if (!w || !lines.pts.length) return null;
     const pl = 10, pr = 10, top = 22, bot = 22;
     const n = Math.max(1, lines.pts.length - 1);
-    const hi = Math.max(1, ...lines.pts.map((p) => Math.max(p.in, p.out))) * 1.08;
+    const hi = Math.max(1, ...lines.pts.map((p) => Math.max(p.in, p.out)), ...(saved ? saved.pts.map((p) => p.v) : [])) * 1.08;
     const x = (i) => pl + (i / n) * (w - pl - pr);
     const y = (v) => top + ((hi - v) / hi) * (H - top - bot);
     // Steps: money moves on a day, then stays flat until the next one.
     const path = (k) => lines.pts.map((p, i) => (i ? `L${x(i).toFixed(1)} ${y(lines.pts[i - 1][k]).toFixed(1)} L${x(i).toFixed(1)} ${y(p[k]).toFixed(1)}` : `M${x(0).toFixed(1)} ${y(p[k]).toFixed(1)}`)).join(' ');
     const area = (k) => `${path(k)} L${x(n).toFixed(1)} ${y(0).toFixed(1)} L${x(0).toFixed(1)} ${y(0).toFixed(1)} Z`;
     const crossI = lines.cross ? lines.pts.findIndex((p) => p.date === lines.cross) : -1;
-    // Gold: the jars over the same days, smooth, on their own scale in the
-    // lower part of the graph so they never fight the two lines.
+    // Gold: what's in the jars over the same days, on the SAME scale as the
+    // two lines (400 looks like 400), in steps like them.
     let gold = null;
     if (saved && saved.pts.length > 1) {
       const sp = saved.pts;
-      const lo = Math.min(0, ...sp.map((p) => p.v));
-      const ghi = Math.max(1, ...sp.map((p) => p.v));
       const gx = (i) => pl + (i / (sp.length - 1)) * (w - pl - pr);
-      const gy = (v) => H - bot - ((v - lo) / (ghi - lo || 1)) * (H - top - bot) * 0.42;
+      const gy = (v) => y(Math.max(0, v));
       let d = `M${gx(0).toFixed(1)} ${gy(sp[0].v).toFixed(1)}`;
-      for (let i = 1; i < sp.length; i++) {
-        const mx = (gx(i - 1) + gx(i)) / 2;
-        d += ` C${mx.toFixed(1)} ${gy(sp[i - 1].v).toFixed(1)} ${mx.toFixed(1)} ${gy(sp[i].v).toFixed(1)} ${gx(i).toFixed(1)} ${gy(sp[i].v).toFixed(1)}`;
-      }
+      for (let i = 1; i < sp.length; i++) d += ` L${gx(i).toFixed(1)} ${gy(sp[i - 1].v).toFixed(1)} L${gx(i).toFixed(1)} ${gy(sp[i].v).toFixed(1)}`;
       gold = { d, area: `${d} L${gx(sp.length - 1).toFixed(1)} ${(H - bot).toFixed(1)} L${gx(0).toFixed(1)} ${(H - bot).toFixed(1)} Z`, ex: gx(sp.length - 1), ey: gy(sp[sp.length - 1].v) };
     }
     return { x, y, n, path, area, crossI, gold };
@@ -322,9 +378,9 @@ function MoneyGraph({ lines, word, total, money, motion, saved }) {
   return (
     <View>
       <View style={{ flexDirection: 'row', gap: 8 }}>
-        <KeyCard color={th.lineIn} label={lines.carried ? `Money in (${money(lines.carried)} carried)` : total ? 'Money in, with opening' : `Money in ${word}`} value={money(lines.in)} />
-        <KeyCard color={th.out} label={`Spent ${word}`} value={money(lines.out)} />
-        {saved ? <KeyCard color={th.gold} label={`Saved ${word}`} value={money(saved.saved, { plus: saved.saved > 0 })} /> : null}
+        <KeyCard color={th.lineIn} label={lines.carried ? `In (${money(lines.carried, { decimals: 0, plus: lines.carried > 0 })} carried)` : total ? 'In, with opening' : 'In'} value={money(lines.in)} />
+        <KeyCard color={th.out} label="Spent" value={money(lines.out)} />
+        {saved ? <KeyCard color={th.gold} label="Into jars" value={money(saved.saved, { plus: saved.saved > 0 })} /> : null}
       </View>
       <Pressable onPress={() => setOpen(!open)} accessibilityRole="button" accessibilityLabel={`Money in ${money(lines.in)} and money out ${money(lines.out)}. The gap, ${money(lines.gap)}, is what you have. Tap for details.`} onLayout={(e) => setW(e.nativeEvent.layout.width)} style={{ height: H, marginTop: 6 }}>
         {g ? (
@@ -384,7 +440,7 @@ function KeyCard({ color, label, value }) {
 
 // Where it went, as a ring. Tap a slice or a name: it pops out and the middle
 // shows that category.
-function Donut({ slices, label, money, onOpen }) {
+function Donut({ slices, label, money, onOpen, prev, up }) {
   const th = useTheme();
   const [sel, setSel] = useState(-1);
   const sweep = useRef(new Animated.Value(0)).current;
@@ -424,6 +480,13 @@ function Donut({ slices, label, money, onOpen }) {
               <View style={{ width: 8, height: 8, borderRadius: 3, backgroundColor: x.color }} />
               <T size={13} style={{ flex: 1 }} numberOfLines={1}>{x.name}</T>
               <T size={12.5} color={th.faint}>{Math.round((x.total / total) * 100)}%</T>
+              {prev && x.key !== 'other' ? (() => {
+                const b = prev[x.key];
+                if (b === undefined) return <T size={11} color={th.faint} style={{ width: 12 }}>•</T>;
+                const d = x.total - b;
+                if (Math.abs(d) < 1) return <T size={11} color={th.faint} style={{ width: 12 }}>=</T>;
+                return <T size={11} color={(d > 0) === up ? th.out : th.in} style={{ width: 12 }}>{d > 0 ? '▲' : '▼'}</T>;
+              })() : prev ? <View style={{ width: 12 }} /> : null}
             </Pressable>
           ))}
         </View>

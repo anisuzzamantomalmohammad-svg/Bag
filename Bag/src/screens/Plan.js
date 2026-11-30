@@ -30,6 +30,12 @@ export function BudgetRow({ b, first }) {
         <T>{cat.emoji} {cat.name}</T>
         <T size={13} color={st.state === 'over' ? th.out : st.state === 'warn' ? th.warn : th.faint}>{app.money(st.spent)} of {app.money(st.limit)} · {note}</T>
         {plannedPct ? <Bar height={4} style={{ marginTop: 6 }} parts={[{ pct: used, color: col }, { pct: plannedPct, color: th.planned }]} /> : null}
+        {st.state !== 'over' && st.perDay > 0 ? (
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 6 }}>
+            <T size={13}><T size={13} weight="semi">≈ {app.money(st.perDay)} a day</T><T size={12} color={th.faint}> for {st.daysLeft} {st.daysLeft === 1 ? 'day' : 'days'}</T></T>
+            <T size={12} color={st.todayLeft < 0 ? th.out : th.faint}>{st.spentToday ? `today ${app.money(st.spentToday, { decimals: 0 })} · ` : ''}{st.todayLeft < 0 ? `${app.money(-st.todayLeft)} over today` : `${app.money(st.todayLeft)} left today`}</T>
+          </View>
+        ) : st.state === 'over' ? <T size={12} color={th.out} style={{ marginTop: 4 }}>Nothing left a day</T> : null}
       </View>
     </Squish>
   );

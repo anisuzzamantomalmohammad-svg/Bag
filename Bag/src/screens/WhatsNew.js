@@ -1,4 +1,4 @@
-// Shown once after updating to 2.3: what changed, in a few lines.
+// Shown once after updating to 2.5: what changed, in a few lines.
 import React, { useEffect } from 'react';
 import { View } from 'react-native';
 import { useApp } from '../state/store';
@@ -6,17 +6,14 @@ import { useNav } from '../nav';
 import { Button, Card, Screen, T, useTheme } from '../ui/kit';
 import { Appear } from '../ui/live';
 
-export const NEW_IN = '2.3';
+export const NEW_IN = '2.5';
 
 const LINES = [
-  ['⌨️', "Your phone's keyboard", 'Amounts use the normal number keyboard. A comma works too.'],
-  ['★', 'Defaults', 'Hold an account on Add to make it the default for Out, In or Move.'],
-  ['🤝', 'Debts, paid in parts', 'No account needed. Pay some back from any account, or split it across a few.'],
-  ['🗓', 'Upcoming calendar', 'Your bank at the end of each day. Tap a day to see the sum.'],
-  ['⚠️', 'Low balance warning', 'A heads-up 3 days before your bank looks like going below 0.'],
-  ['⚡', 'Quick add', 'Type "lunch 15 cash" on Home and it’s saved.'],
-  ['👆', 'Less on screen', 'Tap a number, tile or row and the details pop up.'],
-  ['▭', 'Small widget', 'A 2 × 1 widget with the balance, to spend, Bank, Cash and the jar.'],
+  ['🎨', 'New colours', 'Deep teal by default, like Deen. Lapis, Charcoal, Slate or Paper in Settings › Look.'],
+  ['💼', 'Pay on the graph', 'Your payday shows on the Home graph as a step up, next to rent.'],
+  ['🗓', 'Past days', 'The calendar shows what Bank really had each day. Tap one for its records.'],
+  ['▲', 'More or less', 'Reports says if you spent more than last month and than your average, per category too.'],
+  ['🫙', 'Savings in Records', 'Money into a jar shows as its own number, with a gold piece in the bar.'],
 ];
 
 export default function WhatsNew() {

@@ -5,11 +5,11 @@
 // it?", payday, cash in, cash out and the total, debts, and what's next.
 // Behind it all: the floating coins and drawings of today's look.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, ScrollView, TextInput, View } from 'react-native';
+import { Animated, Easing, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '../state/store';
 import { useNav } from '../nav';
-import { Balance, Bar, Bubble, Button, Card, DaysRing, EmojiLabel, F, Icon, Ring, Row, Seg, Squish, T, useTheme, Press as Pressable } from '../ui/kit';
+import { Balance, Bar, Bubble, Button, Card, DaysRing, EmojiLabel, Icon, Ring, Row, Seg, Squish, T, useTheme, Press as Pressable } from '../ui/kit';
 import { RecordRow, TabTint, recordEmoji } from '../ui/parts';
 import BalanceLine from '../ui/line';
 import { Appear, Backdrop, Tilt, useCountUp } from '../ui/live';
@@ -17,7 +17,7 @@ import { balanceLine, budgetStatus, byNewest, comingUp, daysUntil, displayName, 
 import { DAY_NAMES, addDays, fmtDate, fmtShort, parseYmd, periodOf, today } from '../lib/dates';
 import { fmtApprox, round2 } from '../lib/money';
 import { accountEmoji, alpha, catColor, tint } from '../lib/look';
-import { DOW, defaultIn, forecast, groupOf, homeGroups, isJar, jars, marginOf, parseQuick, paydaysToConfirm, perDay, savedLine, toSpend } from '../lib/plan';
+import { DOW, defaultIn, forecast, paydayItems, groupOf, homeGroups, isJar, jars, marginOf, paydaysToConfirm, perDay, savedLine, toSpend } from '../lib/plan';
 import { describe } from '../lib/repeats';
 import { feel } from '../lib/feel';
 
@@ -268,11 +268,11 @@ function Tile({ label, value, kind, onPress, icon, plus }) {
   const shown = useCount(value);
   return (
     <Tilt style={{ flex: 1 }} depth={1.2}>
-      <Squish onPress={onPress} accessibilityLabel={`${label} ${money(value)}`} style={{ flex: 1, backgroundColor: kind === 'total' ? (th.mode === 'dark' ? 'rgba(255,255,255,0.05)' : 'rgba(14,19,26,0.04)') : alpha(c, 0.1), borderRadius: 18, paddingVertical: 11, paddingHorizontal: 6, alignItems: 'center', overflow: 'hidden' }}>
+      <Squish onPress={onPress} accessibilityLabel={`${label} ${money(value)}`} style={{ flex: 1, backgroundColor: kind === 'total' ? (th.mode === 'dark' ? 'rgba(255,255,255,0.05)' : 'rgba(14,19,26,0.04)') : alpha(c, 0.1), borderRadius: 18, paddingVertical: 11, paddingHorizontal: 6, alignItems: 'center', overflow: 'hidden', borderWidth: 1, borderColor: kind === 'total' ? th.line : alpha(c, 0.28) }}>
         <View style={{ width: 24, height: 24, borderRadius: 8, backgroundColor: kind === 'total' ? alpha(th.ink, 0.1) : alpha(c, 0.2), alignItems: 'center', justifyContent: 'center', marginBottom: 5 }}>
           {kind === 'total' ? <T size={13} weight="semi">=</T> : <Icon name={icon} size={13} color={c} />}
         </View>
-        <T size={11} color={th.muted}>{label}</T>
+        <T size={10} weight="semi" color={th.muted} style={{ letterSpacing: 1.2, textTransform: 'uppercase' }}>{label}</T>
         <T serif size={17} color={c} numberOfLines={1} adjustsFontSizeToFit>{money(shown, { plus: (plus || kind === 'in') && shown > 0 })}</T>
       </Squish>
     </Tilt>
@@ -498,7 +498,8 @@ export default function Home() {
   const lineFrom = period === 'total' ? first : pr(period).from;
   const until = period === 'week' ? pr('week').to : pr('month').to;
   const idsKey = ids ? ids.join(',') : '';
-  const line = useMemo(() => balanceLine(data, { flows, from: lineFrom, now, until, accountIds: ids }), [flows, data.records, data.repeats, data.accounts, lineFrom, until, idsKey]);
+  const pays = useMemo(() => (until && until >= now ? paydayItems(data, now, until, { flows, now }) : []), [flows, data.paydays, data.paydayDone, data.repeats, until]);
+  const line = useMemo(() => balanceLine(data, { flows, from: lineFrom, now, until, accountIds: ids, extra: pays }), [flows, data.records, data.repeats, data.accounts, lineFrom, until, idsKey, pays]);
   const jarList = jars(data);
   const showGold = (focus.type === 'all' || (focus.type === 'group' && focus.id === 'savings')) && jarList.length;
   const gold = useMemo(() => {
@@ -741,18 +742,7 @@ export default function Home() {
     });
   };
 
-  // Quick add: "lunch 15 cash".
-  const [qa, setQa] = useState('');
-  const qaRef = useRef(null);
-  const quick = qa.trim() ? parseQuick(data, qa) : null;
-  const quickSave = () => {
-    if (!quick || !(quick.amount > 0)) { feel.warn(); return; }
-    const acc = data.accounts[quick.accountId];
-    if (!acc) { nav.push('account', {}); return; }
-    app.saveRecord({ type: 'expense', amount: quick.amount, name: quick.name ? quick.name[0].toUpperCase() + quick.name.slice(1) : '', categoryId: quick.categoryId || 'other', accountId: acc.id, currency: acc.currency, date: now });
-    feel.done();
-    setQa('');
-  };
+
 
   // Low balance: the first day the watched account goes below 0.
   const fc = useMemo(() => (data.lowWarn && data.lowWarn.on === false ? null : forecast(data, { flows, homePerUnit, now, days: 45 })), [flows, data.repeats, data.records, data.paydays, data.margin, data.lowWarn, homePerUnit]);
@@ -838,7 +828,7 @@ export default function Home() {
               <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 14, flexWrap: 'wrap' }}>
                 {two ? <Legend color={th.lineB} label="With carried in" /> : null}
                 {two ? <Legend color={th.lineP} label={`This ${period} only`} /> : null}
-                {gold ? <Legend color={th.gold} label="Saved" /> : null}
+                {gold ? <Legend color={th.gold} label="In the jars" /> : null}
               </View>
             ) : null}
             {details ? (
@@ -855,25 +845,6 @@ export default function Home() {
 
             <Seg small style={{ marginTop: 10, alignSelf: 'center', width: 240 }} items={[{ id: 'week', label: 'Week' }, { id: 'month', label: 'Month' }, { id: 'total', label: 'Total' }]} value={period} onChange={(v) => app.update({ homePeriod: v })} />
 
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12, backgroundColor: th.card, borderRadius: 16, borderWidth: 1, borderColor: th.line, paddingLeft: 14, paddingRight: 6, minHeight: 48 }}>
-              <TextInput ref={qaRef} value={qa} onChangeText={setQa} onSubmitEditing={quickSave} returnKeyType="done" blurOnSubmit={false} placeholder="Quick add: lunch 15 cash" placeholderTextColor={th.faint2} accessibilityLabel="Quick add"
-                style={{ flex: 1, fontFamily: F.regular, fontSize: 15 * (th.textScale || 1), color: th.ink, paddingVertical: 10, outlineStyle: 'none' }} />
-              {quick && quick.amount > 0 ? (
-                <Pressable onPress={quickSave} accessibilityRole="button" accessibilityLabel="Save" style={{ height: 36, paddingHorizontal: 12, borderRadius: 11, backgroundColor: th.chipOn, justifyContent: 'center' }}><T size={13} weight="semi" color={th.chipOnInk}>Save</T></Pressable>
-              ) : (
-                <Pressable onPress={() => { feel.tap(); if (qaRef.current) qaRef.current.focus(); app.showToast("Tap the mic on your keyboard and say it, like 'lunch 15 cash'"); }} accessibilityRole="button" accessibilityLabel="Say it" style={{ width: 36, height: 36, borderRadius: 11, alignItems: 'center', justifyContent: 'center' }}><T size={17}>🎙</T></Pressable>
-              )}
-            </View>
-            {quick ? (() => {
-              const c = data.categories[quick.categoryId];
-              const a = data.accounts[quick.accountId];
-              return (
-                <T size={12.5} color={th.muted} style={{ marginTop: 6, marginHorizontal: 4 }} numberOfLines={2}>
-                  {quick.amount > 0 ? <T size={12.5} weight="semi" color={th.out}>{money(-quick.amount)}</T> : 'Add an amount, like "lunch 15 cash"'}
-                  {quick.amount > 0 ? ` · ${quick.name || 'no name'} · ${c ? `${c.emoji} ${c.name}` : '🏷️ Other'} · ${a ? `${accountEmoji(a)} ${a.name}` : 'no account'}` : ''}
-                </T>
-              );
-            })() : null}
 
             <Appear delay={180}>
               <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 10, marginTop: 14 }}>
@@ -972,7 +943,7 @@ export function Section({ title, action, onAction }) {
   const th = useTheme();
   return (
     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 18, marginBottom: 2, marginHorizontal: 2 }}>
-      <T size={12} color={th.muted}>{title}</T>
+      <T size={11} weight="semi" color={th.muted} style={{ letterSpacing: 1.4, textTransform: 'uppercase' }}>{title}</T>
       {action ? <Pressable onPress={() => { feel.tap(); onAction(); }} hitSlop={10} accessibilityRole="button"><T size={13} weight="medium" color={th.chipOn}>{action}</T></Pressable> : null}
     </View>
   );

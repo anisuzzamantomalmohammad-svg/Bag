@@ -9,6 +9,7 @@ import { useNav } from '../nav';
 import { Bubble, Icon, Seg, T, useTheme, Press as Pressable } from '../ui/kit';
 import { catColor } from '../lib/look';
 import { round2 } from '../lib/money';
+import { compareStretch } from '../lib/ledger';
 
 export function groupByCategory(flows, { kind = 'expense', from, to }) {
   const map = {};
@@ -34,6 +35,7 @@ export default function Breakdown({ kind: startKind = 'expense', from, to, title
   const [kind, setKind] = useState(startKind);
   const income = kind === 'income';
   const { groups, total, count } = useMemo(() => groupByCategory(flows, { kind, from, to }), [flows, kind, from, to]);
+  const cmp = useMemo(() => compareStretch(data, from, to, kind, { flows }), [flows, kind, from, to]);
   const top = groups.length ? groups[0].total : 1;
   const hue = income ? th.in : th.out;
   const cat = (id) => data.categories[id];
@@ -49,6 +51,7 @@ export default function Breakdown({ kind: startKind = 'expense', from, to, title
         </View>
 
         <Seg small style={{ marginTop: 10, alignSelf: 'center', width: 240 }} items={[{ id: 'expense', label: 'Cash out' }, { id: 'income', label: 'Cash in' }]} value={kind} onChange={setKind} />
+        {cmp ? <T size={11.5} color={th.faint} center style={{ marginTop: 6 }}>Under each %: vs the {cmp.wholeMonth ? 'month' : 'stretch'} before{cmp.count > 1 ? ' / vs your average' : ''}</T> : null}
         <View style={{ marginTop: 10, borderRadius: 24, overflow: 'hidden', padding: 16, alignItems: 'center' }}>
           <Svg style={{ position: 'absolute', top: 0, left: 0 }} width="100%" height="100%">
             <Defs><LinearGradient id="bkg" x1="0" y1="0" x2="1" y2="1"><Stop offset="0" stopColor={hue} stopOpacity={0.22} /><Stop offset="1" stopColor={hue} stopOpacity={0.03} /></LinearGradient></Defs>
@@ -81,6 +84,13 @@ export default function Breakdown({ kind: startKind = 'expense', from, to, title
                   <View style={{ alignItems: 'flex-end' }}>
                     <T size={14} weight="semi">{money(g.total)}</T>
                     <T size={11.5} color={th.faint}>{pct}%</T>
+                    {cmp ? (() => {
+                      const vs = (b) => (b === undefined ? null : round2(g.total - b));
+                      const p = vs(cmp.prevCats[g.categoryId]);
+                      const a = cmp.count > 1 ? vs(cmp.avgCats[g.categoryId]) : null;
+                      const bit = (d) => (d === null ? <T size={11} color={th.faint}>new</T> : Math.abs(d) < 1 ? <T size={11} color={th.faint}>=</T> : <T size={11} color={(d > 0) !== income ? th.out : th.in}>{d > 0 ? '▲' : '▼'}{Math.round(Math.abs(d))}</T>);
+                      return <T size={11} color={th.faint}>{bit(p)}{cmp.count > 1 ? <T size={11} color={th.faint}> / </T> : null}{cmp.count > 1 ? bit(a) : null}</T>;
+                    })() : null}
                   </View>
                   {can ? <Icon name="chevron-right" size={16} color={th.faint} /> : <View style={{ width: 16 }} />}
                 </View>

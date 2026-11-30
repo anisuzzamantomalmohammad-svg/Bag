@@ -93,6 +93,9 @@ export const DEFAULTS = {
   nextUpDays: 7, // Home › Next up looks this many days ahead
   lowWarn: { on: true, days: 3 }, // tell me before a balance goes below 0
   evening: { on: true, time: '21:00' }, // "log today?" on days with nothing added
+  darkSet: 'teal', // dark colours: teal, lapis, charcoal, slate
+  lightSet: 'slateLight', // light colours: slateLight, paper
+  everyday: 'all', // the calendar's everyday spending: 'all' (whole history) or 'lastMonth'
 };
 
 function initialData() {
@@ -885,11 +888,11 @@ export function AppProvider({ children }) {
     if (!data || !data.onboarded || Platform.OS === 'web') return undefined;
     const h = setTimeout(() => scheduleAll(dataRef.current), 1500);
     return () => clearTimeout(h);
-  }, [data && data.records, data && data.repeats, data && data.reminders, data && data.onboarded, data && data.paydays, data && data.paydayDone, data && data.budgets, data && data.lowWarn, data && data.evening, data && data.margin, data && data.accounts]);
+  }, [data && data.records, data && data.repeats, data && data.reminders, data && data.onboarded, data && data.paydays, data && data.paydayDone, data && data.budgets, data && data.lowWarn, data && data.evening, data && data.goals, data && data.everyday, data && data.margin, data && data.accounts]);
 
   /* ------------------------------ Derived ------------------------------ */
   const mode = data && data.themeMode !== 'auto' ? data.themeMode : scheme === 'dark' ? 'dark' : 'light';
-  const theme = useMemo(() => resolveTheme({ mode, accent: data ? data.accent : 'slate', money: data ? data.moneyColours : 'greenRed', textSize: data ? data.textSize : 1 }), [mode, data && data.accent, data && data.moneyColours, data && data.textSize]);
+  const theme = useMemo(() => resolveTheme({ mode, accent: data ? data.accent : 'slate', money: data ? data.moneyColours : 'greenRed', textSize: data ? data.textSize : 1, darkSet: data ? data.darkSet : 'teal', lightSet: data ? data.lightSet : 'slateLight' }), [mode, data && data.accent, data && data.moneyColours, data && data.textSize, data && data.darkSet, data && data.lightSet]);
   const flows = useMemo(() => (data ? allFlows(data) : []), [data && data.records]);
 
   const nums = (data && data.numbers) || DEFAULTS.numbers;

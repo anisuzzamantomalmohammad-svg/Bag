@@ -3,12 +3,13 @@
 import React, { useMemo, useState } from 'react';
 import { ScrollView, TextInput, View } from 'react-native';
 import { useApp } from '../state/store';
-import { Bubble, Button, F, Icon, Row, Seg, T, Toggle, useTheme, Press as Pressable } from '../ui/kit';
+import { Bubble, Button, F, Field, Icon, Row, Seg, T, Toggle, useTheme, Press as Pressable } from '../ui/kit';
 import { accountEmoji, alpha, catColor } from '../lib/look';
 import { accountBalance, leftOf, live } from '../lib/ledger';
 import { Calendar } from '../ui/calendar';
-import { addDays, fmtShort, today } from '../lib/dates';
-import { expectedFor, groupOf, sortAccounts } from '../lib/plan';
+import { addDays, addMonths, daysBetween, fmtShort, today } from '../lib/dates';
+import { presetRule } from '../lib/repeats';
+import { defaultIn, expectedFor, groupOf, jarGoal, nextPayday, sortAccounts } from '../lib/plan';
 import { latestRate, savedRate } from '../lib/rates';
 import { cleanNum, fmt, parseAmount, round2 } from '../lib/money';
 import { feel } from '../lib/feel';
@@ -398,13 +399,14 @@ export function InfoSheet({ p, done }) {
         const inner = (
           <View style={[{ flexDirection: 'row', alignItems: 'center', minHeight: 40, gap: 10, borderTopWidth: i && !r.tint ? 1 : 0, borderTopColor: th.line }, r.tint ? { backgroundColor: alpha(toneOf(r.tone), 0.12), borderRadius: 10, paddingHorizontal: 8, marginHorizontal: -8 } : null]}>
             <T size={14} weight={r.bold ? 'semi' : 'regular'} color={r.tint ? toneOf(r.tone) : r.dim ? th.muted : th.ink} style={{ flex: 1 }} numberOfLines={2}>{r.label}</T>
-            {r.value !== undefined && r.value !== null ? <T size={14} weight={r.bold ? 'semi' : 'regular'} color={toneOf(r.tone)}>{r.value}</T> : null}
+            {r.value !== undefined && r.value !== null ? <T size={14} weight={r.bold ? 'semi' : 'regular'} color={toneOf(r.tone)} style={r.guess ? { fontStyle: 'italic' } : null}>{r.value}</T> : null}
             {r.onPress ? <Icon name="chevron-right" size={16} color={th.faint} /> : null}
           </View>
         );
         return r.onPress ? <Pressable key={i} onPress={() => { done(); setTimeout(r.onPress, 220); }} accessibilityRole="button">{inner}</Pressable> : <View key={i}>{inner}</View>;
       })}
-      {p.note ? <T size={12.5} color={p.noteTone === 'out' ? th.out : th.faint} style={{ marginTop: 6 }}>{p.note}</T> : null}
+      {p.note ? <T size={13} weight={p.noteTone === 'out' ? 'semi' : 'regular'} color={p.noteTone === 'out' ? th.out : th.faint} style={{ marginTop: 6 }}>{p.note}</T> : null}
+      {p.foot ? <T size={12} color={th.faint} style={{ marginTop: 4 }}>{p.foot}</T> : null}
       {(p.buttons || []).length ? (
         <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
           {p.buttons.map((b) => <Button key={b.label} label={b.label} kind={b.kind || 'primary'} style={{ flex: 1 }} onPress={() => { done(); setTimeout(b.onPress, 220); }} />)}
@@ -414,7 +416,89 @@ export function InfoSheet({ p, done }) {
   );
 }
 
+/* ------------------------------ Jar goal ------------------------------ */
+
+// What it's for, how much, by when. Shows a week and a month to get there,
+// and can plan a put-in every payday (a weekly Move into the jar).
+export function GoalSheet({ p, done }) {
+  const app = useApp();
+  const th = useTheme();
+  const { data } = app;
+  const jar = data.accounts[p.id];
+  const og = jarGoal(data, jar);
+  const old = og ? { ...og, amount: og.target, by: og.date || null } : {};
+  const now = today();
+  const [name, setName] = useState(old.name || '');
+  const [amount, setAmount] = useState(old.amount ? String(old.amount) : '');
+  const [by, setBy] = useState(old.by === undefined ? addMonths(now, 6) : old.by);
+  const [cal, setCal] = useState(false);
+  const [month, setMonth] = useState((old.by || addMonths(now, 6)).slice(0, 7));
+  const pd = nextPayday(data, now);
+  const [plan, setPlan] = useState(!old.amount && !!pd);
+  if (!jar) return <T color={th.faint}>This jar's gone.</T>;
+  const target = parseAmount(amount) || 0;
+  const have = Math.max(0, accountBalance(data, jar, { flows: app.flows, homePerUnit: app.homePerUnit }).native);
+  const left = Math.max(0, target - have);
+  const days = by ? Math.max(1, daysBetween(now, by)) : 0;
+  const perWeek = by && left ? Math.ceil(left / (days / 7)) : 0;
+  const perMonth = by && left ? Math.ceil(left / Math.max(1, days / 30.44)) : 0;
+  const quick = [['3 months', addMonths(now, 3)], ['6 months', addMonths(now, 6)], ['A year', addMonths(now, 12)]];
+  const chip = (label, on, onPress) => (
+    <Pressable key={label} onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: on }} style={{ flexGrow: 1, height: 38, paddingHorizontal: 10, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? th.chipOn : th.soft }}>
+      <T size={12.5} weight="medium" color={on ? th.chipOnInk : th.muted}>{label}</T>
+    </Pressable>
+  );
+  const save = () => {
+    if (!(target > 0)) { feel.warn(); return; }
+    const same = old.set && old.amount === target && old.by === (by || null);
+    app.saveGoal({ id: og ? og.id : undefined, accountId: jar.id, name: name.trim() || jar.name, emoji: '🫙', target, date: by || null, set: same ? old.set : now, start: same ? old.start : have });
+    if (plan && perWeek > 0 && pd) {
+      const from = (data.typeDefaults && data.typeDefaults.saveFrom) || defaultIn(data, jar.jar === 'cash' ? 'cash' : 'bank') || defaultIn(data, 'bank');
+      const src = data.accounts[from];
+      if (src) {
+        app.saveRecord({ type: 'transfer', amount: perWeek, currency: src.currency, accountId: src.id, toAccountId: jar.id, toAmount: perWeek, toCurrency: jar.currency, date: pd.date, name: `Save for ${name.trim() || jar.name}`, upcoming: true },
+          { repeat: { confirm: true, amountMode: 'same', end: by ? { type: 'date', date: by } : { type: 'never' }, ...presetRule('weekly', pd.date) } });
+      }
+    }
+    feel.done();
+    done();
+  };
+  return (
+    <View style={{ gap: 10 }}>
+      <Field label="What for" value={name} onChangeText={setName} placeholder="Laptop, trip home…" />
+      <View>
+        <T size={12} color={th.faint} style={{ marginBottom: 4 }}>How much</T>
+        <AmountInput value={amount} onChange={setAmount} size={34} autoFocus={!old.amount} label="Goal amount" />
+        {target > 0 ? <T size={12.5} color={th.faint} center>{app.money(have, { currency: jar.currency })} in the jar now · {app.money(left, { currency: jar.currency })} to go</T> : null}
+      </View>
+      <T size={12} color={th.faint}>By when</T>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+        {quick.map(([l, d]) => chip(l, by === d && !cal, () => { setBy(d); setCal(false); }))}
+        {chip(by && !quick.some(([, d]) => d === by) ? fmtShort(by) : 'Pick', cal || (!!by && !quick.some(([, d]) => d === by)), () => setCal(!cal))}
+        {chip('No date', !by, () => { setBy(null); setCal(false); })}
+      </View>
+      {cal ? <Calendar month={month} onMonth={setMonth} value={by} onPick={(d) => { if (d > now) { setBy(d); setCal(false); } }} weekStart={data.weekStart === 0 ? 0 : data.weekStart || 1} /> : null}
+      {perWeek > 0 ? (
+        <View style={{ backgroundColor: th.soft, borderRadius: 14, padding: 12, gap: 4 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><T size={14}>A week</T><T size={14} weight="semi" color={th.gold}>≈ {app.money(perWeek, { currency: jar.currency, decimals: 0 })}</T></View>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><T size={14}>A month</T><T size={14} weight="semi">≈ {app.money(perMonth, { currency: jar.currency, decimals: 0 })}</T></View>
+          <T size={12} color={th.faint}>{app.money(left, { currency: jar.currency, decimals: 0 })} over {Math.round(days / 7)} weeks, from today to {fmtShort(by, { weekday: true })}.</T>
+        </View>
+      ) : null}
+      {perWeek > 0 && pd && !old.amount ? (
+        <Pressable onPress={() => setPlan(!plan)} accessibilityRole="checkbox" accessibilityState={{ checked: plan }} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 }}>
+          <View style={{ width: 22, height: 22, borderRadius: 7, borderWidth: 1.5, borderColor: plan ? th.chipOn : th.lineStrong, backgroundColor: plan ? th.chipOn : 'transparent', alignItems: 'center', justifyContent: 'center' }}>{plan ? <Icon name="check" size={14} color={th.chipOnInk} /> : null}</View>
+          <T size={14} style={{ flex: 1 }}>Plan {app.money(perWeek, { decimals: 0 })} into the jar every payday ({fmtShort(pd.date, { weekday: true }).split(' ')[0]})</T>
+        </Pressable>
+      ) : null}
+      <Button label={old.amount ? 'Save goal' : 'Set goal'} disabled={!(target > 0)} onPress={save} />
+      {og ? <Button kind="ghost" label="Remove the goal" onPress={() => { app.deleteGoal(og.id); done(); }} /> : null}
+    </View>
+  );
+}
+
 export const KINDS2 = {
+  goal: { title: (p, data) => `Goal for ${(data.accounts[p.id] || {}).name || 'the jar'}`, C: GoalSheet },
   info: { title: (p) => p.title || '', C: InfoSheet },
   paydebt: { title: (p, data) => (data.records[p.id] && data.records[p.id].type === 'owed' ? 'Got some back' : 'Pay some back'), C: PayDebtSheet },
   looks: { title: () => 'Background', C: LooksSheet },

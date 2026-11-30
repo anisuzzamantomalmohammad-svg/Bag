@@ -5,11 +5,11 @@ import React from 'react';
 import { View } from 'react-native';
 import { useApp } from '../state/store';
 import { useNav } from '../nav';
-import { Button, Card, Row, Screen, T, useTheme } from '../ui/kit';
+import { Button, Card, Row, Screen, T, useTheme, Press as Pressable } from '../ui/kit';
 import { RecordRow } from '../ui/parts';
 import { accountBalance, filterRecords } from '../lib/ledger';
-import { monthStartOf, today } from '../lib/dates';
-import { defaultIn, jars, savedIn } from '../lib/plan';
+import { fmtShort, monthStartOf, today } from '../lib/dates';
+import { defaultIn, goalOf, jars, savedIn } from '../lib/plan';
 import { Appear } from '../ui/live';
 
 export default function Savings() {
@@ -47,22 +47,46 @@ export default function Savings() {
 
       {list.map((a, i) => {
         const b = accountBalance(data, a, { flows, homePerUnit }).native;
+        const g = goalOf(data, a, { flows, homePerUnit, now });
+        const cur = { currency: a.currency };
         return (
           <Appear key={a.id} delay={80 + i * 70}>
-            <Card>
+            <Card style={g ? { borderWidth: 1, borderColor: th.goldSoft } : null}>
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                 <T size={26}>🫙</T>
                 <View style={{ flex: 1, marginLeft: 10 }}>
                   <T size={16} weight="semi">{a.name}</T>
-                  <T size={12.5} color={th.faint} onPress={() => nav.push('account', { id: a.id })}>{where(a)} · change</T>
+                  <T size={12.5} color={th.faint} onPress={() => nav.push('account', { id: a.id })}>{g ? `Goal: ${g.name}${g.by ? ` · by ${fmtShort(g.by, { weekday: true })}` : ''}` : `${where(a)} · change`}</T>
                 </View>
-                <T size={20} weight="semi" color={b > 0 ? th.gold : th.muted}>{money(b, { currency: a.currency })}</T>
+                <View style={{ alignItems: 'flex-end' }}>
+                  <T size={20} weight="semi" color={b > 0 ? th.gold : th.muted}>{money(b, cur)}</T>
+                  {g ? <T size={12} color={th.faint}>of {money(g.target, { ...cur, decimals: 0 })}</T> : null}
+                </View>
               </View>
+              {g ? (
+                <View style={{ gap: 8, marginTop: 10 }}>
+                  <View style={{ height: 8, borderRadius: 4, backgroundColor: th.soft, overflow: 'hidden' }}>
+                    <View style={{ width: `${Math.round(g.share * 1000) / 10}%`, height: '100%', borderRadius: 4, backgroundColor: th.gold }} />
+                  </View>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                    <T size={12.5} color={th.muted}>{Math.round(g.share * 100)}%{g.done ? ' · done' : ` · ${money(g.left, { ...cur, decimals: 0 })} to go`}</T>
+                    {g.track ? <T size={12.5} weight="semi" color={g.track === 'on' ? th.in : th.warn}>{g.track === 'on' ? 'On track' : g.track === 'late' ? 'Date passed' : 'Behind'}</T> : null}
+                  </View>
+                  {g.perWeek ? (
+                    <Pressable onPress={() => nav.openSheet('goal', { id: a.id })} accessibilityRole="button" style={{ backgroundColor: th.soft, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 }}>
+                      <T size={13.5}>Put in <T size={13.5} weight="semi" color={th.gold}>{money(g.perWeek, { ...cur, decimals: 0 })} a week</T> and you get there by {fmtShort(g.by)}.</T>
+                    </Pressable>
+                  ) : g.done ? <T size={13.5} color={th.in}>Reached. Nice one.</T> : null}
+                </View>
+              ) : null}
               <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
-                <Button small label="Put in" icon="plus" style={{ flex: 1 }} onPress={() => nav.push('add', { type: 'transfer', prefill: { accountId: source(a), toAccountId: a.id } })} />
+                <Button small label={g && g.perWeek ? `Put in ${money(g.perWeek, { ...cur, decimals: 0 })}` : 'Put in'} icon="plus" style={{ flex: 1 }} onPress={() => nav.push('add', { type: 'transfer', prefill: { accountId: source(a), toAccountId: a.id, ...(g && g.perWeek ? { amount: g.perWeek } : {}) } })} />
                 <Button small kind="ghost" label="Spend" style={{ flex: 1 }} disabled={!(b > 0)} onPress={() => nav.push('add', { type: 'expense', prefill: { accountId: a.id } })} />
                 <Button small kind="ghost" label="Take out" style={{ flex: 1 }} disabled={!(b > 0)} onPress={() => nav.push('add', { type: 'transfer', prefill: { accountId: a.id, toAccountId: source(a) } })} />
               </View>
+              <Pressable onPress={() => nav.openSheet('goal', { id: a.id })} accessibilityRole="button" style={{ alignSelf: 'center', marginTop: 10, minHeight: 32, justifyContent: 'center' }}>
+                <T size={13} weight="medium" color={th.accent}>{g ? 'Change the goal' : '+ Set a goal'}</T>
+              </Pressable>
             </Card>
           </Appear>
         );

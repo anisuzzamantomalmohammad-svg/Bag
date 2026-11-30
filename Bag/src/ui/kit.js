@@ -58,7 +58,7 @@ export function Icon({ name, size = 20, color, style }) {
 
 export function Card({ style, children, pad = 16, onPress, ...rest }) {
   const th = useTheme();
-  const s = [{ backgroundColor: th.card, borderRadius: 22, padding: pad, overflow: 'hidden' }, style];
+  const s = [{ backgroundColor: th.card, borderRadius: 22, padding: pad, overflow: 'hidden', borderWidth: th.cardBorder ? 1 : 0, borderColor: th.cardBorder || 'transparent' }, style];
   if (onPress) {
     return (
       <Pressable onPress={(e) => { feel.tap(); onPress(e); }} style={({ pressed }) => [s, pressed && { opacity: 0.85 }]} {...rest}>

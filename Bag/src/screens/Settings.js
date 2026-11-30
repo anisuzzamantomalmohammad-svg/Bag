@@ -5,9 +5,9 @@ import React, { useState } from 'react';
 import { Alert, Linking, View } from 'react-native';
 import { BACKUP_KEY, useApp, DEFAULTS } from '../state/store';
 import { useNav } from '../nav';
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { Bubble, Button, Card, Field, Icon, Label, Row, Screen, Seg, Sheet, Squish, T, Toggle, useTheme, Press as Pressable } from '../ui/kit';
 import { accountColor, accountEmoji, accountKind } from '../lib/look';
+import { DARK_SETS, LIGHT_SETS, PALETTES } from '../theme/palettes';
 import { initials } from './Home';
 import { currencyName } from '../data/currencies';
 import { fmtDate, ordinal, ymd } from '../lib/dates';
@@ -201,6 +201,7 @@ export default function Settings({ section }) {
     money: [
       { key: 'travel', words: 'travel mode trip abroad currency bdt taka', node: (f) => <Row first={f} label="✈️ Travel mode" sub={data.travel && data.travel.on ? `New records start in ${data.travel.currency}` : 'New records start in another currency while you travel'} right={<Toggle value={!!(data.travel && data.travel.on)} onChange={(v) => set('travel', { on: v })} label="Travel mode" />} /> },
       data.travel && data.travel.on ? { key: 'travelCur', words: 'travel currency', node: (f) => <Row first={f} label="Travel currency" value={`${data.travel.currency} · ${currencyName(data.travel.currency)}`} onPress={() => nav.openSheet('currency', { title: 'Travel currency', value: data.travel.currency, onPick: (c) => c && set('travel', { currency: c }) })} /> } : null,
+      { key: 'everyday', words: 'everyday spending average calendar forecast history last month', node: (f) => <Row first={f} label="Everyday spending" sub="For the Upcoming calendar. Rent, bills and subscriptions are left out." value={data.everyday === 'lastMonth' ? 'Last month only' : 'All my history'} onPress={() => choose('Everyday spending from', [['all', 'All my history'], ['lastMonth', 'Last month only']], data.everyday === 'lastMonth' ? 'lastMonth' : 'all', (v) => update({ everyday: v }))} /> },
       { key: 'nextup', words: 'next up home days upcoming bills window', node: (f) => <Row first={f} label="Next up on Home" sub="The 3 soonest, each bill once" value={NEXT_DAYS.find((x) => x[0] === Number(data.nextUpDays || 7)) ? NEXT_DAYS.find((x) => x[0] === Number(data.nextUpDays || 7))[1] : `${data.nextUpDays} days`} onPress={() => choose('Next up looks ahead', [...NEXT_DAYS, ['other', 'Another number…']], NEXT_DAYS.some((x) => x[0] === Number(data.nextUpDays || 7)) ? Number(data.nextUpDays || 7) : 'other', (v) => {
         if (v !== 'other') { update({ nextUpDays: v }); return; }
         setTimeout(() => nav.openSheet('text', { title: 'Days ahead', number: true, value: String(data.nextUpDays || 7), placeholder: '10', onPick: (t) => { const n = Math.round(parseAmount(t)); if (n >= 1 && n <= 90) update({ nextUpDays: n }); } }), 250);
@@ -238,6 +239,30 @@ export default function Settings({ section }) {
           <Seg small items={[{ id: 'dark', label: 'Dark' }, { id: 'light', label: 'Light' }, { id: 'auto', label: 'Phone' }]} value={data.themeMode} onChange={(v) => update({ themeMode: v })} />
         </View>
       ) },
+      ...[['darkSet', 'Dark colours', DARK_SETS, 'teal'], ['lightSet', 'Light colours', LIGHT_SETS, 'slateLight']].map(([k, label, sets, def]) => ({
+        key: k, words: `colours palette ${label} teal lapis charcoal slate paper`, node: (f) => (
+          <View style={{ paddingVertical: 12, borderTopWidth: f ? 0 : 1, borderTopColor: th.line, gap: 10 }}>
+            <T>{label}</T>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+              {sets.map((id) => {
+                const pal = PALETTES[id];
+                const on = (data[k] || def) === id;
+                const sw = pal.base ? (pal.dark ? ['#0E131A', '#EEF2F6', '#F5C35B'] : ['#F1F3F6', '#18202B', '#C9902E']) : [pal.bg, pal.ink, pal.gold];
+                return (
+                  <Pressable key={id} onPress={() => update({ [k]: id, ...(k === 'darkSet' && data.themeMode === 'light' ? { themeMode: 'dark' } : k === 'lightSet' && data.themeMode === 'dark' ? { themeMode: 'light' } : {}) })} accessibilityRole="radio" accessibilityState={{ selected: on }} accessibilityLabel={pal.name}
+                    style={{ alignItems: 'center', gap: 4, width: 64 }}>
+                    <View style={{ width: 52, height: 52, borderRadius: 16, backgroundColor: sw[0], borderWidth: on ? 2 : 1, borderColor: on ? th.ink : th.line, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 4 }}>
+                      <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: sw[1] }} />
+                      <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: sw[2] }} />
+                    </View>
+                    <T size={11.5} color={on ? th.ink : th.muted} center numberOfLines={1}>{pal.name}</T>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        ),
+      })),
       { key: 'looks', words: 'look background coins world country design culture', node: (f) => <Row first={f} label="Background" sub={data.backdrop === false ? 'Off' : `${pickedLooks.length} picked · ${LOOK_MODE[(data.looks || {}).mode] || LOOK_MODE.each}`} value={data.backdrop === false ? '' : (LOOKS.find((l) => l.id === data.lookNow) || LOOKS[0]).name} onPress={() => nav.openSheet('looks', {})} /> },
       { key: 'vibe', words: 'vibration haptic feedback buzz', node: (f) => <Row first={f} label="Vibration" sub="A small tap when you press things" right={<Toggle value={data.vibration !== false} onChange={(v) => update({ vibration: v })} label="Vibration" />} /> },
       { key: 'reduce', words: 'reduce motion calm animations battery', node: (f) => <Row first={f} label="Reduce motion" sub={calm === 'battery' ? 'Things are still now because battery saver is on' : calm === 'system' ? "Things are still now because the phone's Remove animations is on (Settings › Accessibility)" : 'Stops floating coins, folding cards and tilt. Battery saver does this too.'} right={<Toggle value={!!data.reduceMotion} onChange={(v) => update({ reduceMotion: v })} label="Reduce motion" />} /> },
@@ -320,11 +345,7 @@ export default function Settings({ section }) {
   return (
     <Screen title="Settings">
       {!only && !searching ? (
-        <Squish onPress={() => nav.push('accounts')} accessibilityLabel="Accounts" style={{ borderRadius: 24, overflow: 'hidden', backgroundColor: th.card, padding: 16 }}>
-          <Svg style={{ position: 'absolute', top: 0, left: 0 }} width="100%" height="100%" pointerEvents="none">
-            <Defs><LinearGradient id="stg" x1="0" y1="0" x2="1" y2="1"><Stop offset="0" stopColor="#7FB2F0" stopOpacity={0.18} /><Stop offset="1" stopColor="#B79CF0" stopOpacity={0.1} /></LinearGradient></Defs>
-            <Rect x="0" y="0" width="100%" height="100%" fill="url(#stg)" />
-          </Svg>
+        <Squish onPress={() => nav.push('accounts')} accessibilityLabel="Accounts" style={{ borderRadius: 24, overflow: 'hidden', backgroundColor: th.card, borderWidth: th.cardBorder ? 1 : 0, borderColor: th.cardBorder || 'transparent', padding: 16 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <T size={13} color={th.muted}>Accounts</T>
             <Icon name="chevron-right" size={18} color={th.faint} />

@@ -213,13 +213,16 @@ export function showRecord(r, app, nav) {
   });
 }
 
-export function RecordRow({ record, onPress, showDate, first, select, onSelectStart }) {
+export function RecordRow({ record, onPress, showDate, first, select, onSelectStart, side }) {
   const th = useTheme();
   const nav = useNav();
   const app = useApp();
   const { data, money } = app;
   const [open, setOpen] = useState(false);
-  const amt = recordAmount(record);
+  const base = recordAmount(record);
+  // Looking at one account (or group): a move out of it is minus, into it plus.
+  const outOfSide = side && record.type === 'transfer' && side.has(record.accountId) && !side.has(record.toAccountId);
+  const amt = outOfSide ? { ...base, value: -Math.abs(base.value) } : base;
   // Moves are grey; money going into (or out of) a jar is gold.
   const jarSide = record.type === 'transfer' ? [record.accountId, record.toAccountId].map((id) => data.accounts[id]).find((a) => a && a.kind === 'savings') : null;
   const toJar = jarSide && jarSide.id === record.toAccountId;

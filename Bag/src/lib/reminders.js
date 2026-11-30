@@ -10,7 +10,7 @@ import * as Notifications from 'expo-notifications';
 import { addDays, fmtDate, parseYmd, relative, ymd } from './dates';
 import { fmtMoney } from './money';
 import { budgetStatus, displayName, isOpen, isPending, live, liveRecords } from './ledger';
-import { forecast, paydaysBetween } from './plan';
+import { forecast, monthRecap, paydaysBetween } from './plan';
 import { nextDates } from './repeats';
 
 export const CHANNEL = 'bag-reminders';
@@ -107,7 +107,20 @@ export function plan(data, now = new Date()) {
   if (r.monthly !== false) {
     const d = parseYmd(today);
     const first = ymd(new Date(d.getFullYear(), d.getMonth() + 1, 1));
-    add(`month-${first}`, at(first, r.time), 'New month in Bag', 'See how last month went and what you saved', { type: 'reports' });
+    // Month recap: worked out now and again every time something changes,
+    // so on the 1st it says how the month that just ended went.
+    const m = today.slice(0, 7);
+    let body = 'See how last month went and what you saved';
+    let title = 'New month in Bag';
+    try {
+      const x = monthRecap(data, m, { now: today });
+      const top = x.top[0] && x.top[0].cat ? ` ${x.top[0].cat.name} was ${x.top[0].pct}% of it.` : '';
+      title = `Bag · ${parseYmd(`${m}-01`).toLocaleString('en-NZ', { month: 'long' })}`;
+      body = `Spent ${fmtMoney(x.expense, home, home)}, kept ${fmtMoney(x.kept, home, home)}${x.jars > 0 ? `, ${fmtMoney(x.jars, home, home)} into the jars` : ''}.${top}`;
+    } catch (e) {
+      // keep the plain one
+    }
+    add(`month-${first}`, at(first, r.time), title, body, { type: 'recap', month: m });
   }
   // A nudge at most once a week (Sunday evening): a budget close to running out.
   if (r.nudges !== false) {
