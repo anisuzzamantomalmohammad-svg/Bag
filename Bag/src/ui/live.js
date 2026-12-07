@@ -1,11 +1,11 @@
 // What makes Bag feel alive: the floating coins and drawings behind every
 // tab, cards folding in, and a gentle tilt when you tilt the phone. All of
-// it stops with Reduce motion (Bag's switch or the phone's), and goes calm
-// by itself while the phone is in battery saver.
+// it stops with Bag's own Reduce motion switch. The background lights also
+// rest while battery saver is on; everything else keeps moving.
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, AppState, Dimensions, Easing, Platform, StyleSheet, Text, View } from 'react-native';
+import { Animated, AppState, Dimensions, Easing, Platform, StyleSheet, Text, View } from 'react-native';
 import { ScreenBack, T } from './kit';
-import Svg, { Path } from 'react-native-svg';
+import Svg, { Circle, Defs, Path, RadialGradient, Stop } from 'react-native-svg';
 import { useApp } from '../state/store';
 import { DRAW, lookById } from './looks';
 
@@ -13,12 +13,9 @@ const native = Platform.OS !== 'web';
 
 /* ------------------------------ Calm or alive ------------------------------ */
 
-let sysReduce = false;
 let lowPower = false;
 const listeners = new Set();
 const tell = () => listeners.forEach((f) => f());
-AccessibilityInfo.isReduceMotionEnabled().then((v) => { sysReduce = !!v; tell(); }).catch(() => {});
-try { AccessibilityInfo.addEventListener('reduceMotionChanged', (v) => { sysReduce = !!v; tell(); }); } catch (e) { /* older platforms */ }
 if (native) {
   try {
     const Battery = require('expo-battery');
@@ -37,9 +34,9 @@ export function useCalmReason() {
     listeners.add(f);
     return () => listeners.delete(f);
   }, []);
+  // 2.6: only Bag's own switch stops the motion, like Deen. The phone's
+  // battery saver and Remove animations no longer do.
   if (data && data.reduceMotion) return 'bag';
-  if (sysReduce) return 'system';
-  if (lowPower) return 'battery';
   return null;
 }
 
@@ -52,7 +49,18 @@ export function useAlive() {
     listeners.add(f);
     return () => listeners.delete(f);
   }, []);
-  return !(data && data.reduceMotion) && !sysReduce && !lowPower;
+  return !(data && data.reduceMotion);
+}
+
+// true while the phone is in battery saver. Only the background lights rest.
+export function useLowPower() {
+  const [, force] = useState(0);
+  useEffect(() => {
+    const f = () => force((n) => n + 1);
+    listeners.add(f);
+    return () => listeners.delete(f);
+  }, []);
+  return lowPower;
 }
 
 /* ------------------------------ Showing ------------------------------ */
@@ -240,6 +248,60 @@ function Floater({ item, alive }) {
   );
 }
 
+/* ------------------------------ Lights ------------------------------ */
+
+// One soft light: a radial fade from its colour to nothing, so it looks
+// blurred without a blur filter. It drifts and slowly breathes.
+function Orb({ color, x, y, size, op, delay, move }) {
+  const t = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (!move) { t.setValue(0); return undefined; }
+    const loop = Animated.loop(Animated.sequence([
+      Animated.timing(t, { toValue: 1, duration: 16000, delay, easing: Easing.inOut(Easing.sin), useNativeDriver: native }),
+      Animated.timing(t, { toValue: 0, duration: 16000, easing: Easing.inOut(Easing.sin), useNativeDriver: native }),
+    ]));
+    loop.start();
+    return () => loop.stop();
+  }, [move]);
+  const tx = t.interpolate({ inputRange: [0, 1], outputRange: [0, 34] });
+  const ty = t.interpolate({ inputRange: [0, 1], outputRange: [0, 46] });
+  const sc = t.interpolate({ inputRange: [0, 1], outputRange: [1, 1.12] });
+  const id = `o${color.replace('#', '')}${size}`;
+  return (
+    <Animated.View style={{ position: 'absolute', left: x, top: y, width: size, height: size, opacity: op, transform: [{ translateX: tx }, { translateY: ty }, { scale: sc }] }}>
+      <Svg width={size} height={size}>
+        <Defs>
+          <RadialGradient id={id} cx="50%" cy="50%" r="50%">
+            <Stop offset="0" stopColor={color} stopOpacity="1" />
+            <Stop offset="0.45" stopColor={color} stopOpacity="0.55" />
+            <Stop offset="1" stopColor={color} stopOpacity="0" />
+          </RadialGradient>
+        </Defs>
+        <Circle cx={size / 2} cy={size / 2} r={size / 2} fill={`url(#${id})`} />
+      </Svg>
+    </Animated.View>
+  );
+}
+
+// The four lights behind every screen, in the colour set's colours. Night
+// sets keep them dim and still; battery saver rests them too.
+export function Lights({ alive }) {
+  const th = useApp().theme;
+  const low = useLowPower();
+  if (!th.orbs) return null;
+  const dark = th.mode === 'dark';
+  const base = !dark ? 0.75 : th.calm ? 0.22 : 0.42;
+  const move = alive && !th.calm && !low;
+  const spots = [[-0.35, -0.08, 0.95, 0], [0.45, 0.32, 0.85, 1], [-0.25, 0.62, 0.9, 2], [0.5, 0.95, 0.75, 3]];
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      {spots.map(([fx, fy, fs, i]) => (
+        <Orb key={i} color={th.orbs[i % th.orbs.length]} x={fx * W} y={fy * H} size={fs * W} op={base} delay={i * 2500} move={move} />
+      ))}
+    </View>
+  );
+}
+
 export function Backdrop() {
   const app = useApp();
   const shown = useShown();
@@ -272,10 +334,11 @@ export function Backdrop() {
     }
     return out;
   }, [look.id, th.mode]);
-  if (app.data.backdrop === false) return null;
+  if (app.data.backdrop === false) return <View pointerEvents="none" style={StyleSheet.absoluteFill}><Lights alive={alive} /></View>;
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      <View style={{ position: 'absolute', top: -170, right: -150, width: 320, height: 320, borderRadius: 160, backgroundColor: look.glow[0], opacity: th.mode === 'dark' ? 0.05 : 0.045 }} />
+      <Lights alive={alive} />
+      {th.orbs ? null : <View style={{ position: 'absolute', top: -170, right: -150, width: 320, height: 320, borderRadius: 160, backgroundColor: look.glow[0], opacity: th.mode === 'dark' ? 0.05 : 0.045 }} />}
       {items.map((it) => <Floater key={`${it.key}-${alive ? 'a' : 'c'}`} item={it} alive={alive} />)}
     </View>
   );

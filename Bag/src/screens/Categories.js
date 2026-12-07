@@ -1,6 +1,7 @@
 // Categories: spending and income. Tap one to change its name or emoji, move
 // it up or down, or delete it (its records move to another category first).
 import React, { useEffect, useMemo, useState } from 'react';
+import { BUCKETS, BUCKET_NAME, bucketOf } from '../lib/split';
 import { TextInput, View } from 'react-native';
 import { useApp } from '../state/store';
 import { Bubble, Button, Card, Chip, Chips, Field, Icon, Row, Screen, Seg, Sheet, T, useTheme, Press as Pressable } from '../ui/kit';
@@ -30,8 +31,10 @@ function EditSheet({ cat, kind, visible, onClose }) {
   const [deleting, setDeleting] = useState(false);
   const [moveTo, setMoveTo] = useState(null);
   const [err, setErr] = useState('');
+  const [bucket, setBucket] = useState('want');
   useEffect(() => {
     if (!visible) return;
+    setBucket(cat ? bucketOf(cat) : 'want');
     setName(cat ? cat.name : '');
     setEmoji(cat ? cat.emoji : kind === 'income' ? '💰' : '🏷️');
     setColor(cat ? catColor(cat) : CATEGORY_COLORS[live(data.categories).length % CATEGORY_COLORS.length]);
@@ -47,7 +50,7 @@ function EditSheet({ cat, kind, visible, onClose }) {
     const n = name.trim();
     if (!n) { setErr('Give it a name'); return; }
     if (live(data.categories).some((c) => c.kind === kind && c.name.trim().toLowerCase() === n.toLowerCase() && (!cat || c.id !== cat.id))) { setErr('There is already one with that name'); return; }
-    app.saveCategory({ id: cat ? cat.id : undefined, name: n, emoji: emoji || '🏷️', color, kind });
+    app.saveCategory({ id: cat ? cat.id : undefined, name: n, emoji: emoji || '🏷️', color, kind, ...(kind === 'expense' ? { bucket } : {}) });
     onClose();
   };
 
@@ -77,6 +80,12 @@ function EditSheet({ cat, kind, visible, onClose }) {
         <Field value={name} onChangeText={(t) => { setErr(''); setName(t); }} placeholder="Name" style={{ flex: 1 }} inputStyle={{ backgroundColor: th.soft }} autoFocus={!cat} autoCapitalize="sentences" />
       </View>
       {err ? <T size={13} color={th.danger}>{err}</T> : null}
+      {kind === 'expense' ? (
+        <>
+          <T size={13} weight="semi" color={th.muted}>In your split it's a</T>
+          <Seg small items={BUCKETS.map((b) => ({ id: b, label: BUCKET_NAME[b] }))} value={bucket} onChange={setBucket} />
+        </>
+      ) : null}
       <T size={13} weight="semi" color={th.muted}>Colour</T>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {CATEGORY_COLORS.map((c) => (

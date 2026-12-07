@@ -4,10 +4,10 @@
 // pills, and Move, Count and + buttons. Faint money drawings sit behind it.
 // Bag jar (2x2): what's in the jars and this month's saving.
 // Bag small (2x1): everything in one row's height: the balance, what's free
-// to spend, Bank · Cash · jar, and the line faint behind. No + button.
+// to spend (or wants left this week, or when pay comes when below 0), Bank · Cash · jar, and the line faint behind. No + button.
 import React from 'react';
 import { FlexWidget, OverlapWidget, SvgWidget, TextWidget } from 'react-native-android-widget';
-import { drawingsSvg, jarIconSvg, jarSvg, wideLineSvg } from './model';
+import { drawingsSvg, jarIconSvg, jarSvg, orbsSvg, wideLineSvg } from './model';
 
 export const WIDGET_NAME = 'Bag';
 export const JAR_WIDGET = 'BagJar';
@@ -15,17 +15,18 @@ export const SMALL_WIDGET = 'BagSmall';
 
 const SERIF = 'Fraunces_400Regular';
 const COLORS = {
+  // 2.6: frosted glass. Sky by day, navy at night, with soft blue lights.
   light: {
-    bg: '#F1F3F6', card: '#FFFFFF', ink: '#18202B', muted: '#4A5768', faint: '#6B7888', border: '#E3E8EE',
-    plus: '#2F3D4E', plusInk: '#FFFFFF', spark: '#3B6EA8', fut: '#8391A3', in: '#2E8A5E', out: '#C0392B',
-    askBg: '#FCEFD3', ask: '#8A5300', askBtn: '#E9A93A', askBtnInk: '#2A1A00',
-    gold: '#C9902E', goldSoft: '#FBF1DA', draw: '#C3CBD5', coin: '#DCC394', btn: '#E6EAF0',
+    bg: '#EAF2FC', card: '#FFFFFFB8', ink: '#122036', muted: '#47607E', faint: '#6A7F98', border: '#FFFFFFCC',
+    plus: '#2F7BFF', plusInk: '#FFFFFF', spark: '#2F7BFF', fut: '#7F93AD', in: '#1F8A5E', out: '#C2413A',
+    askBg: '#FCEFD3E6', ask: '#8A5300', askBtn: '#E9A93A', askBtnInk: '#2A1A00',
+    gold: '#C08A2A', goldSoft: '#FBF1DAE6', draw: '#C3CFDD', coin: '#DCC394', btn: '#FFFFFF99',
   },
   dark: {
-    bg: '#0E131A', card: '#151C25', ink: '#EEF2F6', muted: '#9AA7B6', faint: '#6F7D8D', border: '#232C38',
-    plus: '#D6E3F0', plusInk: '#0E131A', spark: '#AFC6DE', fut: '#9AA7B6', in: '#5CC79A', out: '#F0857E',
-    askBg: '#2E2615', ask: '#F5C35B', askBtn: '#F5C35B', askBtnInk: '#2A2213',
-    gold: '#F5C35B', goldSoft: '#2E2615', draw: '#263140', coin: '#3D3524', btn: '#1D2631',
+    bg: '#040A1A', card: '#FFFFFF14', ink: '#EEF4FF', muted: '#9DB0CC', faint: '#6F84A3', border: '#FFFFFF24',
+    plus: '#2F7BFF', plusInk: '#FFFFFF', spark: '#8FC2FF', fut: '#7F93AD', in: '#5CD6A0', out: '#FF8A80',
+    askBg: '#F5C35B26', ask: '#F5C35B', askBtn: '#F5C35B', askBtnInk: '#2A2213',
+    gold: '#F5C35B', goldSoft: '#F5C35B1F', draw: '#1A2A48', coin: '#3D3524', btn: '#FFFFFF1A',
   },
 };
 
@@ -59,6 +60,7 @@ function Body({ m, c, size }) {
   const back = drawingsSvg(m.look, { color: c.draw, coin: c.coin, width: W, height: H });
   return (
     <OverlapWidget style={{ height: 'match_parent', width: 'match_parent', backgroundColor: c.bg, borderRadius: 30 }}>
+      <SvgWidget svg={orbsSvg({ width: W, height: H, dark: c === COLORS.dark })} style={{ height: 'match_parent', width: 'match_parent' }} />
       <SvgWidget svg={back} style={{ height: 'match_parent', width: 'match_parent' }} />
       <FlexWidget style={{ height: 'match_parent', width: 'match_parent', borderRadius: 30, borderWidth: 1, borderColor: c.border, paddingHorizontal: 14, paddingVertical: 12, flexGap: tall ? 8 : 4 }}>
         <FlexWidget style={{ width: 'match_parent', flexDirection: 'row', alignItems: 'center', flexGap: 6 }}>
@@ -78,14 +80,15 @@ function Body({ m, c, size }) {
 
         <FlexWidget {...link('bag://home')} style={{ width: 'match_parent', alignItems: 'center', flex: 1, justifyContent: 'center' }}>
           <TextWidget text={m.balanceText} style={{ fontSize: tall ? 34 : 28, color: m.balance < 0 ? c.out : c.ink, fontFamily: SERIF }} maxLines={1} adjustsFontSizeToFit />
-          {m.underText ? (
+          {m.underText && !m.paydayLine ? (
             <FlexWidget style={{ flexDirection: 'row', flexGap: 4 }}>
               {m.underValueText && !/^a day/.test(m.underText) ? <TextWidget text={m.underText} style={{ fontSize: 11.5, color: c.muted }} /> : null}
               {m.underValueText ? <TextWidget text={m.underValueText} style={{ fontSize: 11.5, color: m.underValue < 0 ? c.out : c.ink, fontWeight: '600' }} /> : null}
               {/^a day/.test(m.underText) ? <TextWidget text={m.underText} style={{ fontSize: 11.5, color: c.muted }} /> : null}
               {m.marginText && W >= 300 ? <TextWidget text={` · ${m.marginText}`} style={{ fontSize: 11.5, color: c.faint }} /> : null}
             </FlexWidget>
-          ) : m.second ? <TextWidget text={m.second} style={{ fontSize: 11.5, color: c.muted }} /> : null}
+          ) : null}
+          {m.paydayLine ? <TextWidget text={m.paydayLine} style={{ fontSize: 11.5, color: c.muted }} /> : !m.underText && m.second ? <TextWidget text={m.second} style={{ fontSize: 11.5, color: c.muted }} /> : null}
         </FlexWidget>
 
         <FlexWidget {...link('bag://home')} style={{ width: 'match_parent' }}>
@@ -118,7 +121,9 @@ function Body({ m, c, size }) {
 function Jar({ m, c }) {
   const ring = jarSvg(m.jarFill, { gold: c.gold, track: c.border, size: 64 });
   return (
-    <FlexWidget {...link('bag://savings')} style={{ height: 'match_parent', width: 'match_parent', backgroundColor: c.bg, borderRadius: 28, borderWidth: 1, borderColor: c.border, padding: 12, alignItems: 'center', justifyContent: 'center', flexGap: 4 }}>
+    <OverlapWidget {...link('bag://savings')} style={{ height: 'match_parent', width: 'match_parent', backgroundColor: c.bg, borderRadius: 28 }}>
+    <SvgWidget svg={orbsSvg({ width: 160, height: 160, dark: c === COLORS.dark })} style={{ height: 'match_parent', width: 'match_parent' }} />
+    <FlexWidget {...link('bag://savings')} style={{ height: 'match_parent', width: 'match_parent', borderRadius: 28, borderWidth: 1, borderColor: c.border, padding: 12, alignItems: 'center', justifyContent: 'center', flexGap: 4 }}>
       <OverlapWidget style={{ width: 64, height: 64 }}>
         <SvgWidget svg={ring} style={{ width: 64, height: 64 }} />
         <FlexWidget style={{ width: 64, height: 64, alignItems: 'center', justifyContent: 'center' }}>
@@ -131,6 +136,7 @@ function Jar({ m, c }) {
         <TextWidget text="+ Put in" style={{ fontSize: 12, color: c.gold, fontWeight: '600' }} />
       </FlexWidget>
     </FlexWidget>
+    </OverlapWidget>
   );
 }
 
@@ -141,14 +147,27 @@ function Small({ m, c, size }) {
   const big = H >= 100;
   return (
     <OverlapWidget {...link('bag://home')} style={{ height: 'match_parent', width: 'match_parent', backgroundColor: c.bg, borderRadius: 22 }}>
+      <SvgWidget svg={orbsSvg({ width: W, height: H, dark: c === COLORS.dark })} style={{ height: 'match_parent', width: 'match_parent' }} />
       <FlexWidget style={{ height: 'match_parent', width: 'match_parent', justifyContent: 'flex-end' }}>
         <SvgWidget svg={line.replace('<svg ', '<svg opacity="0.45" ')} style={{ width: W, height: Math.round(H * 0.4) }} />
       </FlexWidget>
       <FlexWidget {...link('bag://home')} style={{ height: 'match_parent', width: 'match_parent', borderRadius: 22, borderWidth: 1, borderColor: c.border, paddingHorizontal: 11, paddingVertical: 8, justifyContent: 'center' }}>
         <TextWidget text={m.balanceText} style={{ fontSize: big ? 30 : 22, color: m.balance < 0 ? c.out : c.ink, fontFamily: SERIF }} maxLines={1} adjustsFontSizeToFit />
         <FlexWidget style={{ flexDirection: 'row', marginTop: 2 }}>
-          <TextWidget text={m.spendText} style={{ fontSize: big ? 13 : 10.5, color: m.spend < 0 ? c.out : c.ink, fontWeight: '600' }} maxLines={1} />
-          <TextWidget text=" to spend" style={{ fontSize: big ? 13 : 10.5, color: c.muted }} maxLines={1} />
+          {m.smallShows === 'wants' ? (
+            <>
+              <TextWidget text="Wants left " style={{ fontSize: big ? 13 : 10.5, color: c.muted }} maxLines={1} />
+              <TextWidget text={m.wantsText} style={{ fontSize: big ? 13 : 10.5, color: m.wantsLeft < 0 ? c.out : c.ink, fontWeight: '600' }} maxLines={1} />
+              <TextWidget text=" this week" style={{ fontSize: big ? 13 : 10.5, color: c.muted }} maxLines={1} />
+            </>
+          ) : m.paydayLine ? (
+            <TextWidget text={m.paydayLine} style={{ fontSize: big ? 13 : 10.5, color: c.muted }} maxLines={1} />
+          ) : (
+            <>
+              <TextWidget text={m.spendText} style={{ fontSize: big ? 13 : 10.5, color: m.spend < 0 ? c.out : c.ink, fontWeight: '600' }} maxLines={1} />
+              <TextWidget text=" to spend" style={{ fontSize: big ? 13 : 10.5, color: c.muted }} maxLines={1} />
+            </>
+          )}
         </FlexWidget>
         <FlexWidget style={{ flexDirection: 'row', flexGap: 4, marginTop: big ? 8 : 5 }}>
           {m.groups.slice(0, 3).map((g) => (

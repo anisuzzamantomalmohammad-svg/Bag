@@ -7,7 +7,7 @@ import { Animated, Easing, FlatList, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '../state/store';
 import { useNav } from '../nav';
-import { Bubble, Card, Chip, Chips, Field, Icon, Squish, T, useTheme, Press as Pressable } from '../ui/kit';
+import { Bubble, Card, Chip, Chips, EmojiLabel, Field, Icon, Squish, T, useTheme, Press as Pressable } from '../ui/kit';
 import { IconButton, RecordRow, TabTint } from '../ui/parts';
 import { effectiveDate, filterRecords, flowsOf, isPending, live } from '../lib/ledger';
 import { groupOf, isJar } from '../lib/plan';
@@ -220,13 +220,15 @@ export default function Records({ nonce, q: startQ, counts: startCounts, from: s
         </ScrollView>
       ) : null}
       <Pressable onPress={() => setMore(!more)} accessibilityRole="button" accessibilityState={{ expanded: more }} accessibilityLabel={`Cash in ${totals.income}, cash out ${totals.expense}. Tap for more`} style={{ alignItems: 'center', paddingVertical: 2 }}>
-        <T size={13}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap' }}>
+          {/* Each number on its own: on Android an emoji inside a line of text can hide what follows it. */}
           <Count size={13} color={th.in} value={totals.income} fmt={(v) => `▲ ${app.money(v)}`} />
           {totals.jars ? <T size={13} color={th.faint}>   ·   </T> : null}
-          {totals.jars ? <Count size={13} color={th.gold} value={totals.jars} fmt={(v) => `🫙 ${app.money(v)}`} /> : null}
+          {totals.jars ? <EmojiLabel text="🫙" size={13} /> : null}
+          {totals.jars ? <Count size={13} color={th.gold} value={totals.jars} fmt={(v) => ` ${app.money(v)}`} /> : null}
           <T size={13} color={th.faint}>   ·   </T>
           <Count size={13} color={th.out} value={totals.expense} fmt={(v) => `▼ ${app.money(v)}`} />
-        </T>
+        </View>
         {!more ? <T size={10.5} color={th.faint} style={{ marginTop: 2 }}>{dayPick ? fmtDate(dayPick, { weekday: true, year: false }) : 'Tap for the split and categories'}</T> : null}
       </Pressable>
       {more ? (

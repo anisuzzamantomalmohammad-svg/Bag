@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { ScrollView, TextInput, View } from 'react-native';
 import { useApp } from '../state/store';
-import { Bubble, Button, F, Field, Icon, Row, Seg, T, Toggle, useTheme, Press as Pressable } from '../ui/kit';
+import { Bubble, Button, F, Field, displayFont, Icon, Row, Seg, T, Toggle, useTheme, Press as Pressable } from '../ui/kit';
 import { accountEmoji, alpha, catColor } from '../lib/look';
 import { accountBalance, leftOf, live } from '../lib/ledger';
 import { Calendar } from '../ui/calendar';
@@ -32,7 +32,7 @@ export function AmountInput({ value, onChange, placeholder = '0', size = 44, aut
         placeholderTextColor={th.faint2}
         selectionColor={th.accent}
         accessibilityLabel={label}
-        style={{ fontFamily: F.serif, fontSize: size, color: th.ink, textAlign: 'center', minWidth: 120, paddingVertical: 0, outlineStyle: 'none' }}
+        style={{ fontFamily: displayFont(th), fontSize: size, color: th.ink, textAlign: 'center', minWidth: 120, paddingVertical: 0, outlineStyle: 'none' }}
       />
     </View>
   );
@@ -506,5 +506,7 @@ export const KINDS2 = {
   pin: { title: () => 'Pin to Home', C: PinSheet },
   rate2: { title: () => 'Exchange rate', C: RateSheet2 },
   which: { title: (p) => p.title || 'Which one?', C: WhichSheet },
+  shop: { title: () => 'Where did you buy it?', C: (props) => { const { ShopSheet } = require('./Shop'); return <ShopSheet {...props} />; } },
+  whatif: { title: (p, data) => `What if · ${(data.categories[p.categoryId] || {}).name || ''}`, C: (props) => { const { WhatIfSheet } = require('./Split'); return <WhatIfSheet {...props} />; } },
 };
 

@@ -6,6 +6,8 @@ import { fmt, round2 } from '../lib/money';
 import { accountEmoji } from '../lib/look';
 import { DOW, homeGroups, jars, marginOf, perDay, savedLine, toSpend } from '../lib/plan';
 import { DRAW, lookById } from '../ui/looks';
+import { splitOf, splitWeek } from '../lib/split';
+import { nextPayday } from '../lib/plan';
 
 const weekStartOf = (d) => (d.weekStart === 0 ? 0 : d.weekStart || 1);
 const PERIOD_WORD = { week: 'week', month: 'month' };
@@ -142,6 +144,19 @@ export function widgetModel(data, { now = todayYmd(), view = 'month', homePerUni
   if (under === 'by' && byEnd.count) { underText = `By ${fmtShort(monthEnd)}`; underValue = round2(balance + byEnd.total); }
   else if (under === 'spend' || (under === 'by' && !byEnd.count)) { underText = 'To spend'; underValue = spend; }
   else if (under === 'perday' && pd && pd.next) { underText = `a day · payday ${DOW[parseYmd(pd.next.date).getDay()]}`; underValue = pd.each; }
+  // 2.6: below 0, the line under the number says when pay comes.
+  if (balance < 0) {
+    let np = null;
+    try { np = nextPayday(data, now); } catch (e) { np = null; }
+    if (np) { underText = np.days <= 0 ? 'Payday today' : `Payday in ${np.days} ${np.days === 1 ? 'day' : 'days'}`; underValue = null; }
+  }
+  // 2.6: what's left for wants this week, from your split.
+  let wantsLeft = null;
+  try {
+    const wk = splitWeek(data, now);
+    const sp = splitOf(data, wk.from, wk.to, { flows });
+    if (sp.pay > 0) wantsLeft = round2(sp.target.wants - sp.wants);
+  } catch (e) { wantsLeft = null; }
   const jarIds = new Set(jarList.map((a) => a.id));
   const jarGoal = round2(live(data.goals || {}).filter((g) => jarIds.has(g.accountId)).reduce((t, g) => t + (Number(g.target) || 0), 0));
   let savedMonth = 0;
@@ -174,6 +189,10 @@ export function widgetModel(data, { now = todayYmd(), view = 'month', homePerUni
     spendText: n(spend),
     underText,
     underValue,
+    paydayLine: balance < 0 && underValue === null && underText ? underText : null,
+    wantsLeft,
+    wantsText: wantsLeft === null ? null : n(wantsLeft, { decimals: 0 }),
+    smallShows: (w.small === 'wants' && wantsLeft !== null) ? 'wants' : 'spend',
     underValueText: underValue === null ? null : under === 'perday' ? `≈ ${n(underValue, { decimals: 0 })}` : n(underValue),
     marginText: margin.on ? `🛡 ${n(margin.amount, { decimals: 0 })} aside` : null,
     gold,
@@ -317,4 +336,14 @@ export function jarIconSvg(color, size = 14) {
     + `<rect x="5" y="1" width="10" height="3" rx="1.2" fill="${color}"/>`
     + `<path d="M6 5 h8 v1.6 c2.4 1 3.6 2.8 3.6 5.4 v6.2 c0 2.2 -1.6 3.8 -3.8 3.8 h-7.6 c-2.2 0 -3.8 -1.6 -3.8 -3.8 v-6.2 c0 -2.6 1.2 -4.4 3.6 -5.4 z" fill="none" stroke="${color}" stroke-width="1.9" stroke-linejoin="round"/>`
     + `<path d="M4.4 14 h11.2" stroke="${color}" stroke-width="1.4" stroke-opacity="0.6"/></svg>`;
+}
+
+// 2.6: the glass look's soft lights behind a widget.
+export function orbsSvg({ width = 320, height = 160, dark = true }) {
+  const o = dark ? [['#2F7BFF', 0.42], ['#22C6E8', 0.26], ['#7C6CFF', 0.24]] : [['#7FB2FF', 0.35], ['#8FE3F0', 0.3], ['#B9B0FF', 0.25]];
+  const spots = [[0.12, 0.1, 0.75], [0.95, 0.35, 0.6], [0.55, 1.05, 0.7]];
+  const r = Math.max(width, height);
+  const defs = o.map(([c, a], i) => `<radialGradient id="g${i}" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="${c}" stop-opacity="${a}"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient>`).join('');
+  const circles = spots.map(([x, y, k], i) => `<circle cx="${Math.round(x * width)}" cy="${Math.round(y * height)}" r="${Math.round(r * k * 0.5)}" fill="url(#g${i})"/>`).join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}"><defs>${defs}</defs>${circles}</svg>`;
 }

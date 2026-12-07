@@ -71,7 +71,7 @@ export default function CategoryDetail({ id, from: startFrom, to: startTo }) {
         let before = 0;
         flows.forEach((f) => {
           if (f.count !== (income ? 'income' : 'expense')) return;
-          const v = Math.abs(f.home);
+          const v = income ? f.home : -f.home;
           if (f.date >= pick.from && f.date <= (pick.to || now)) { all += v; if (f.categoryId === id) mine += v; }
           if (f.categoryId === id && f.date >= pf && f.date <= pt) before += v;
         });

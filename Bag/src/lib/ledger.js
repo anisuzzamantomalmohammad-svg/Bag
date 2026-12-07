@@ -85,7 +85,11 @@ export function flowsOf(r) {
     case 'expense':
       return waiting(r) ? [] : [flow(r.date, r.accountId, -1, 'expense')];
     case 'income':
-      return waiting(r) ? [] : [flow(r.date, r.accountId, 1, 'income')];
+      if (waiting(r)) return [];
+      // A refund linked to a spend comes off that spend's category instead of
+      // counting as income (2.6).
+      if (r.refundOf && r.refundCat) return [flow(r.date, r.accountId, 1, 'expense', { categoryId: r.refundCat, refund: true })];
+      return [flow(r.date, r.accountId, 1, 'income')];
     case 'transfer': {
       if (waiting(r)) return [];
       // Into an account in another currency: use what arrived if it was typed,
@@ -227,7 +231,7 @@ export function filterRecords(data, { from, to, type = 'all', categoryId, accoun
       if (!inRange(effectiveDate(r), from, to)) return false;
       if (query) {
         const cat = cats[r.categoryId];
-        const hay = `${r.name || ''} ${r.description || ''} ${r.who || ''} ${cat ? cat.name : ''} ${r.amount} ${(r.tags || []).map((t) => `#${t}`).join(' ')}`.toLowerCase();
+        const hay = `${r.name || ''} ${r.description || ''} ${r.who || ''} ${cat ? cat.name : ''} ${r.amount} ${(r.tags || []).map((t) => `#${t}`).join(' ')} ${(r.items || []).map((it) => it.name).join(' ')} ${r.shop && r.shop.name ? r.shop.name : ''}`.toLowerCase();
         if (!hay.includes(query)) return false;
       }
       return true;
@@ -642,9 +646,15 @@ export function compareStretch(data, from, to, count = 'expense', { flows = allF
   if (!from || !to) return null;
   const wholeMonth = from.slice(8) === '01' && to === lastDayOfMonth(from.slice(0, 7));
   const len = daysBetween(from, to) + 1;
+  // A month still running is compared with the same first days of earlier
+  // months; a week still running with the same days of earlier weeks.
+  const monthSoFar = !wholeMonth && from.slice(8) === '01' && len < 28;
+  const step = len <= 7 ? 7 : len;
   const back = (k) => (wholeMonth
     ? { from: addMonths(from, -k), to: lastDayOfMonth(addMonths(from, -k).slice(0, 7)) }
-    : { from: addDays(from, -len * k), to: addDays(to, -len * k) });
+    : monthSoFar
+      ? { from: addMonths(from, -k), to: addDays(addMonths(from, -k), len - 1) }
+      : { from: addDays(from, -step * k), to: addDays(to, -step * k) });
   let firstDate = null;
   flows.forEach((f) => { if (f.count && (!firstDate || f.date < firstDate)) firstDate = f.date; });
   const stretches = [];
@@ -659,7 +669,7 @@ export function compareStretch(data, from, to, count = 'expense', { flows = allF
     let t = 0;
     flows.forEach((f) => {
       if (f.count !== count || f.date < st.from || f.date > st.to) return;
-      const v = Math.abs(f.home);
+      const v = count === 'income' ? f.home : -f.home; // a linked refund comes off
       t += v;
       const c = f.categoryId || 'none';
       m[c] = (m[c] || 0) + v;

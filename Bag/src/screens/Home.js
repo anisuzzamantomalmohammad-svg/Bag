@@ -20,6 +20,7 @@ import { accountEmoji, alpha, catColor, tint } from '../lib/look';
 import { DOW, defaultIn, forecast, paydayItems, groupOf, homeGroups, isJar, jars, marginOf, paydaysToConfirm, perDay, savedLine, toSpend } from '../lib/plan';
 import { describe } from '../lib/repeats';
 import { feel } from '../lib/feel';
+import { Notes26 } from './Extras26';
 
 export function initials(name) {
   const p = String(name || '').trim().split(/\s+/).filter(Boolean);
@@ -103,7 +104,7 @@ export function AskCard({ style }) {
   const acc = data.accounts[r.accountId];
   const when = r.date === now ? `Due today, ${fmtShort(r.date, { weekday: true })}` : `Was due ${fmtShort(r.date, { weekday: true })}`;
   const answer = (yes) => {
-    (yes ? feel.done : feel.warn)();
+    (yes ? feel.tap : feel.warn)();
     setDone(yes ? 'yes' : 'later');
     f.go(() => {
       if (yes) app.markPaid(r.id);
@@ -418,7 +419,7 @@ function PinnedView({ focus }) {
     const cat = data.categories[focus.id];
     if (!cat || cat.deleted) return null;
     const income = cat.kind === 'income';
-    const sum = (a, b) => round2(flows.reduce((t, f) => (f.categoryId === cat.id && f.count === (income ? 'income' : 'expense') && f.date >= a && f.date <= b ? t + Math.abs(f.home) : t), 0));
+    const sum = (a, b) => round2(flows.reduce((t, f) => (f.categoryId === cat.id && f.count === (income ? 'income' : 'expense') && f.date >= a && f.date <= b ? t + (income ? f.home : -f.home) : t), 0));
     const lastSameDay = addDays(lastM.from, daysUntil(month.from, now));
     const thisM = sum(month.from, now);
     const prev = sum(lastM.from, lastSameDay < lastM.to ? lastSameDay : lastM.to);
@@ -729,7 +730,7 @@ export default function Home() {
     accFlows.forEach((f) => {
       if (f.count !== which || f.date > now || (period !== 'total' && f.date < rangeFrom)) return;
       const k = f.categoryId || 'other';
-      by[k] = (by[k] || 0) + Math.abs(f.home);
+      by[k] = (by[k] || 0) + (which === 'income' ? f.home : -f.home);
     });
     const rows = Object.entries(by).sort((x, y) => y[1] - x[1]).map(([cid, v]) => {
       const c = data.categories[cid];
@@ -858,6 +859,7 @@ export default function Home() {
             <AskCard style={{ marginTop: 12 }} />
             <PaydayCard style={{ marginTop: 12 }} />
             <SundayCount style={{ marginTop: 12 }} onCount={count} />
+            <Notes26 />
 
             {cardOn('month') ? (
               <Appear delay={260}>

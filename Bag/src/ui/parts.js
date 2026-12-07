@@ -31,7 +31,7 @@ export function TabBar({ active, onChange, pos, onAdd, order }) {
   const left = pos && w ? pos.interpolate({ inputRange: [0, 1, 2, 3], outputRange: centers, extrapolate: 'clamp' }) : 0;
   const tab = (t) => {
     const on = t.id === active;
-    const color = on ? th.chipOn : th.faint;
+    const color = on ? (th.orbs ? th.link : th.chipOn) : th.faint;
     return (
       <Pressable key={t.id} onPress={() => onChange(t.id)} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={t.label} style={{ flex: 1, alignItems: 'center', justifyContent: 'center', height: 64, gap: 3 }}>
         <Feather name={t.icon} size={21} color={color} style={on ? { transform: [{ translateY: -2 }] } : null} />

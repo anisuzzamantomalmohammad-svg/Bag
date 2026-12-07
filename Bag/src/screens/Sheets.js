@@ -4,6 +4,7 @@
 import React, { useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useApp } from '../state/store';
+import { feel } from '../lib/feel';
 import { useNav } from '../nav';
 import { Bubble, Button, Chip, Chips, Field, Icon, IconBox, Row, Seg, Sheet, Squish, T, Toggle, useTheme, Press as Pressable } from '../ui/kit';
 import { accountColor, accountEmoji, alpha, catColor } from '../lib/look';
@@ -305,6 +306,7 @@ function ConfirmSheet({ p, done }) {
       <Field label="Amount" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" big inputStyle={{ backgroundColor: th.soft }} />
       <AccountChips value={accountId} onChange={setAccountId} />
       <Button label={income ? 'Yes, got it' : r.type === 'transfer' ? 'Yes, moved' : 'Yes, paid'} onPress={() => {
+        feel.tap();
         const n = parseAmount(amount);
         app.confirmPending(r.id, { amount: n > 0 ? n : r.amount, accountId });
         done();
@@ -360,6 +362,7 @@ function ExportSheet({ p, done }) {
     setBusy(true);
     try {
       await shareExcel(app.data, { from: which === 'range' ? p.from : null, to: which === 'range' ? p.to : null, summary, running });
+      app.update({ lastExportAt: new Date().toISOString() });
       done();
     } catch (e) {
       app.showToast("Couldn't make the file. Try again.");

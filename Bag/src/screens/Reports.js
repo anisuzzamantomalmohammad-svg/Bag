@@ -1,9 +1,12 @@
-// Reports: Spending, Budgets and Goals. Spending goes by week, month or the
-// running total: money in and money out as two climbing lines (‹ › for
-// earlier weeks or months), a donut of where it went
-// (tap a slice), colour cards for the biggest categories, then the whole sum
-// for the bar you picked: what you started with, cash in, cash out, what you
-// have now, and what you'll have once Upcoming is paid.
+// Reports (2.6): four tabs, each answering one question, with one period bar
+// (Week, Month, Year; All time is Year's last step).
+// Overview: how did it go? Kept, the money graph, compared with before and
+// your average (same days while it's still running), the bars, the whole sum.
+// Spending: where did it go? The donut, every category with vs before and
+// vs average, which weekdays cost most, tags.
+// Budgets: am I on plan? Savings: what have I put away?
+import { ShopsCard } from './Shop';
+import { SubsCard, YearRecapCard } from './Extras26';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,14 +15,15 @@ import Svg, { Circle, Defs, G, Line, LinearGradient, Path, Stop, Text as SvgText
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 import { useApp } from '../state/store';
 import { useNav } from '../nav';
-import { Amount, Balance, Button, Card, Chip, F, Icon, Row, Seg, Squish, T, useTheme, Press as Pressable } from '../ui/kit';
+import { Amount, Balance, Bubble, Button, Card, Chip, F, Icon, Row, Seg, Squish, T, useTheme, Press as Pressable } from '../ui/kit';
 import { TabTint } from '../ui/parts';
 import { Budgets, Goals } from './Plan';
 import { alpha, catColor, tint } from '../lib/look';
 import { accountBalance, balanceAtMonthEnds, categoryTotals, compareStretch, live, liveRecords, moneyLines, monthlySeries, openingHome, totalBalance, upcomingUntil, weeklySeries } from '../lib/ledger';
 import { MONTHS, addDays, addMonths, fmtDate, fmtShort, lastDayOfMonth, monthLabel, parseYmd, periodOf, today } from '../lib/dates';
 import { fmtApprox, round2 } from '../lib/money';
-import { jars, monthRecap, savedIn, savedLine } from '../lib/plan';
+import { jars, monthRecap, savedIn, savedLine, stretchStats } from '../lib/plan';
+import { splitOf } from '../lib/split';
 import { Appear, Backdrop, Tilt, useShown } from '../ui/live';
 
 const short = (s) => { const d = parseYmd(s); return `${d.getDate()} ${MONTHS[d.getMonth()]}`; };
@@ -30,6 +34,7 @@ function RecapCard({ month, onClose, onSee }) {
   const th = useTheme();
   const { data, flows, money } = app;
   const x = useMemo(() => monthRecap(data, month, { flows }), [month, flows]);
+  const sp = useMemo(() => splitOf(data, `${month}-01`, lastDayOfMonth(month), { flows }), [month, flows]);
   const tile = (label, value, color, bg) => (
     <View style={{ flex: 1, minWidth: '45%', backgroundColor: bg, borderRadius: 14, paddingVertical: 10, paddingHorizontal: 12 }}>
       <T size={12} color={th.muted}>{label}</T>
@@ -52,6 +57,7 @@ function RecapCard({ month, onClose, onSee }) {
         {x.top.map((c, i) => <Row key={c.categoryId} first={i === 0} label={`${i ? 'Then' : 'Biggest'}: ${c.cat ? `${c.cat.emoji} ${c.cat.name}` : 'Other'}`} value={`${money(c.total, { decimals: 0 })} · ${c.pct}%`} chevron={false} />)}
         <Row label="No-spend days" value={`${x.noSpend} of ${x.days}`} chevron={false} />
         <Row label="Everyday spending" value={`≈ ${money(x.everyday, { decimals: 0 })} a day`} chevron={false} />
+        {sp.pay > 0 ? <Row label="Your split" sub={`aim ${sp.aim.needs} / ${sp.aim.wants} / ${sp.aim.savings}`} value={`${sp.pct.needs} / ${sp.pct.wants} / ${sp.pct.savings}`} chevron={false} /> : null}
       </View>
       <Button label={`See ${monthLabel(month, true).split(' ')[0]} below`} kind="secondary" onPress={onSee} />
     </Card>
@@ -64,10 +70,11 @@ export default function Reports({ nonce, seg: startSeg, recap: startRecap }) {
   const th = useTheme();
   const insets = useSafeAreaInsets();
   const { data, flows } = app;
-  const view = ['weekly', 'monthly', 'cumulative'].includes(data.reportsView) ? data.reportsView : 'monthly';
+  // Week, month or year; "All time" is the last step of Year.
+  const view = data.reportsView === 'weekly' ? 'weekly' : data.reportsView === 'yearly' || data.reportsView === 'cumulative' ? 'yearly' : 'monthly';
   const [sel, setSel] = useState(null);
   const [showIncome, setShowIncome] = useState(false);
-  const [tab, setTab] = useState(startSeg || 'spending');
+  const [tab, setTab] = useState(startSeg || 'overview');
   const [recap, setRecap] = useState(startRecap || null);
   useEffect(() => { if (nonce && startSeg) setTab(startSeg); if (nonce) setRecap(startRecap || null); }, [nonce]);
   const now = today();
@@ -84,14 +91,22 @@ export default function Reports({ nonce, seg: startSeg, recap: startRecap }) {
     if (view === 'weekly') {
       return weeklySeries(data, 8, { now, weekStart: ws, flows }).filter((w) => w.to >= first).map((w) => ({ ...w, key: w.from, label: short(w.from), title: `Week of ${fmtShort(w.from)}`, partial: w.current }));
     }
+    if (view === 'yearly') {
+      const months = monthlySeries(data, `${first.slice(0, 7)}-01`, now, flows);
+      const years = {};
+      months.forEach((m) => {
+        const y = m.key.slice(0, 4);
+        const x = years[y] || (years[y] = { key: y, from: `${y}-01-01` < first ? first : `${y}-01-01`, to: `${y}-12-31`, income: 0, expense: 0, label: y, title: y, partial: `${y}-12-31` > now });
+        x.income = round2(x.income + m.income);
+        x.expense = round2(x.expense + m.expense);
+      });
+      const list = Object.values(years);
+      const all = { key: 'all', all: true, from: first, to: now, label: 'All', title: `All time, since ${fmtShort(first)}`, income: round2(list.reduce((t, y) => t + y.income, 0)), expense: round2(list.reduce((t, y) => t + y.expense, 0)), partial: false };
+      return [...list, all];
+    }
     const sixAgo = addMonths(`${now.slice(0, 7)}-01`, -5);
-    const from = view === 'monthly' ? (sixAgo > first ? sixAgo : `${first.slice(0, 7)}-01`) : `${first.slice(0, 7)}-01`;
-    const months = monthlySeries(data, from, now, flows).map((m) => ({ ...m, label: monthLabel(m.key), title: monthLabel(m.key, true) }));
-    if (view === 'monthly') return months;
-    let inc = 0;
-    let exp = 0;
-    const cum = months.map((m) => { inc += m.income; exp += m.expense; return { ...m, monthIncome: m.income, monthExpense: m.expense, income: round2(inc), expense: round2(exp), title: `Up to the end of ${monthLabel(m.key, true)}` }; });
-    return cum.slice(-12);
+    const from = sixAgo > first ? sixAgo : `${first.slice(0, 7)}-01`;
+    return monthlySeries(data, from, now, flows).map((m) => ({ ...m, label: monthLabel(m.key), title: monthLabel(m.key, true) }));
   }, [view, flows, first, ws]);
 
   // From the recap card: jump to that month.
@@ -102,48 +117,52 @@ export default function Reports({ nonce, seg: startSeg, recap: startRecap }) {
     if (i >= 0) setSel(i);
     setPick(null);
   }, [pick, view, series]);
-  const idx = sel !== null && sel < series.length ? sel : series.length - 1;
+  // Year opens on this year, not on All time.
+  const lastIdx = view === 'yearly' ? Math.max(0, series.length - 2) : series.length - 1;
+  const idx = sel !== null && sel < series.length ? sel : lastIdx;
   const point = series[idx] || { income: 0, expense: 0, from: now, to: now };
-  const pFrom = view === 'cumulative' ? null : point.from;
+  const allTime = !!point.all;
+  const pFrom = allTime ? null : point.from;
   const pTo = point.to > now ? now : point.to;
   const net = round2(point.income - point.expense);
   const secNet = app.second(net, 'reports');
+  const unit = view === 'weekly' ? 'week' : view === 'yearly' ? 'year' : 'month';
 
   // The whole sum for this point. Every line adds up to the next.
   const sum = useMemo(() => {
     const opts = { flows, homePerUnit: app.homePerUnit };
     const accs = live(data.accounts);
     const opensBy = (d) => round2(accs.reduce((t, a) => (!a.openingDate || a.openingDate <= d ? t + openingHome(a) : t), 0));
-    const cum = view === 'cumulative';
-    const start = cum ? opensBy(pTo) : round2(totalBalance(data, { ...opts, upTo: addDays(pFrom, -1) }));
-    const openingIn = cum ? 0 : round2(accs.reduce((t, a) => (a.openingDate && a.openingDate >= pFrom && a.openingDate <= pTo ? t + openingHome(a) : t), 0));
+    const start = allTime ? opensBy(pTo) : round2(totalBalance(data, { ...opts, upTo: addDays(pFrom, -1) }));
+    const openingIn = allTime ? 0 : round2(accs.reduce((t, a) => (a.openingDate && a.openingDate >= pFrom && a.openingDate <= pTo ? t + openingHome(a) : t), 0));
     const end = round2(totalBalance(data, { ...opts, upTo: pTo }));
     const other = round2(end - start - openingIn - point.income + point.expense);
     const current = pTo >= now;
     let ahead = null;
-    if (current) {
-      const until = periodOf(now, view === 'weekly' ? 'week' : 'month', { weekStart: ws, monthStart: data.monthStartDay || 1 }).to;
+    if (current && !allTime) {
+      const until = view === 'yearly' ? `${now.slice(0, 4)}-12-31` : periodOf(now, view === 'weekly' ? 'week' : 'month', { weekStart: ws, monthStart: data.monthStartDay || 1 }).to;
       const up = upcomingUntil(data, until, now);
       ahead = { until, total: up.total, after: round2(end + up.total) };
     }
     return { start, openingIn, end, other, current, ahead };
-  }, [view, pFrom, pTo, flows, data.records, data.repeats, data.accounts]);
+  }, [view, pFrom, pTo, allTime, flows, data.records, data.repeats, data.accounts]);
   const firstMonth = MONTHS[parseYmd(first).getMonth()];
-  const startLabel = view === 'cumulative' ? `Started with (${firstMonth} ${first.slice(0, 4)})` : view === 'weekly' ? (sum.current ? 'Started the week with' : `On ${fmtShort(pFrom)}`) : sum.current ? 'Started the month with' : `On ${fmtShort(pFrom)}`;
+  const startLabel = allTime ? `Started with (${firstMonth} ${first.slice(0, 4)})` : sum.current ? `Started the ${unit} with` : `On ${fmtShort(pFrom)}`;
   const untilWord = sum.ahead ? (view === 'weekly' ? fmtDate(sum.ahead.until, { weekday: true, long: true, year: false }).split(' ')[0] : fmtShort(sum.ahead.until)) : '';
 
   const totals = useMemo(() => {
-    const inc = series.reduce((s, x) => s + (view === 'cumulative' ? 0 : x.income), 0);
-    const exp = series.reduce((s, x) => s + (view === 'cumulative' ? 0 : x.expense), 0);
-    const full = series.filter((x) => !x.partial && x.to >= first);
+    const full = series.filter((x) => !x.partial && !x.all && x.to >= first);
     const avgExp = full.length ? full.reduce((s, x) => s + x.expense, 0) / full.length : 0;
-    return { inc: round2(inc), exp: round2(exp), avgExp: round2(avgExp), n: full.length };
+    return { avgExp: round2(avgExp), n: full.length };
   }, [series]);
 
   const cats = useMemo(() => categoryTotals(data, pFrom, pTo, showIncome ? 'income' : 'expense', flows), [pFrom, pTo, flows, showIncome]);
-  // The same stretch before this one, for "▲ 62" on the top cards.
-  // More or less than the stretch before, and than your average.
-  const cmp = useMemo(() => (view === 'cumulative' || !pFrom ? null : compareStretch(data, pFrom, pTo, showIncome ? 'income' : 'expense', { flows })), [pFrom, pTo, flows, showIncome, view]);
+  // More or less than the stretch before, and than your average. While a
+  // month or week is still running, each one counts the same days.
+  const cmpOf = (kind) => (view === 'yearly' || !pFrom ? null : compareStretch(data, pFrom, pTo, kind, { flows }));
+  const cmp = useMemo(() => cmpOf(showIncome ? 'income' : 'expense'), [pFrom, pTo, flows, showIncome, view]);
+  const cmpOut = useMemo(() => cmpOf('expense'), [pFrom, pTo, flows, view]);
+  const cmpIn = useMemo(() => cmpOf('income'), [pFrom, pTo, flows, view]);
   const prevCats = cmp ? cmp.prevCats : null;
   const cmpName = cmp ? (view === 'weekly' ? 'last week' : monthLabel(cmp.prev.from.slice(0, 7)).split(' ')[0]) : '';
   const diffText = (d, small) => (Math.abs(d) < 1 ? 'same' : `${d > 0 ? '▲' : '▼'} ${app.money(Math.abs(d), { decimals: 0 })}${small ? '' : d > 0 ? ' more' : ' less'}`);
@@ -163,22 +182,32 @@ export default function Reports({ nonce, seg: startSeg, recap: startRecap }) {
     });
     return Object.values(m).map((x) => ({ tag: x.tag, total: round2(x.total), count: x.ids.size })).sort((a, b) => Math.abs(b.total) - Math.abs(a.total));
   }, [flows, pFrom, pTo]);
+  // Which days of the week cost the most, over the last 8 weeks.
+  const weekdays = useMemo(() => {
+    const from = addDays(now, -55);
+    const tot = [0, 0, 0, 0, 0, 0, 0];
+    flows.forEach((f) => { if (f.count === 'expense' && f.date >= from && f.date <= now && !(f.record && f.record.repeatId) && !f.payment) tot[parseYmd(f.date).getDay()] += -f.home; });
+    const avg = tot.map((v) => round2(v / 8));
+    return avg.some((v) => v > 0) ? avg : null;
+  }, [flows]);
+  const stats = useMemo(() => (allTime ? null : stretchStats(data, pFrom, pTo, { flows })), [pFrom, pTo, flows, allTime]);
+  const splitNow = useMemo(() => (allTime || !pFrom ? null : splitOf(data, pFrom, pTo, { flows })), [pFrom, pTo, flows, allTime, data.split, data.payCats, data.categories]);
 
-  const balances = useMemo(() => (view === 'cumulative' ? balanceAtMonthEnds(data, `${(series[0] || { key: now.slice(0, 7) }).key}-01`, now, { flows, homePerUnit: app.homePerUnit }) : []), [view, series, flows]);
+  const balances = useMemo(() => (allTime ? balanceAtMonthEnds(data, `${first.slice(0, 7)}-01`, now, { flows, homePerUnit: app.homePerUnit }) : []), [allTime, flows]);
 
   const setView = (v) => { setSel(null); app.update({ reportsView: v }); };
   // The gold savings curve under the two lines, only once the jars have been used.
   const savedPts = useMemo(() => {
     const ids = new Set(jars(data).map((a) => a.id));
     if (!ids.size || !flows.some((f) => ids.has(f.accountId))) return null;
-    const from = view === 'cumulative' ? first : pFrom;
-    const to = view === 'cumulative' ? now : pTo;
+    const from = allTime ? first : pFrom;
+    const to = allTime ? now : pTo;
     const pts = savedLine(data, { from, now: to, flows });
     return { pts, saved: savedIn(data, from, to, flows), now: pts.length ? pts[pts.length - 1].v : 0 };
-  }, [view, pFrom, pTo, flows, first]);
-  const lines = useMemo(() => (view === 'cumulative'
+  }, [allTime, pFrom, pTo, flows, first]);
+  const lines = useMemo(() => (allTime
     ? moneyLines(data, { flows, from: first, to: now, carried: 0 })
-    : moneyLines(data, { flows, from: pFrom, to: pTo, carried: sum.start })), [view, pFrom, pTo, flows, sum.start, first, data.accounts]);
+    : moneyLines(data, { flows, from: pFrom, to: pTo, carried: sum.start })), [allTime, pFrom, pTo, flows, sum.start, first, data.accounts]);
 
   // Donut: the 5 biggest, then the rest as Other.
   const slices = useMemo(() => {
@@ -192,134 +221,246 @@ export default function Reports({ nonce, seg: startSeg, recap: startRecap }) {
     return top;
   }, [cats, showIncome, th, data.categories]);
 
+  const periodBar = (
+    <>
+      <Seg small items={[{ id: 'weekly', label: 'Week' }, { id: 'monthly', label: 'Month' }, { id: 'yearly', label: 'Year' }]} value={view} onChange={setView} />
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: -4 }}>
+        <StepBtn icon="chevron-left" label="Earlier" disabled={idx <= 0} onPress={() => setSel(idx - 1)} />
+        <T size={13.5} weight="semi" style={{ minWidth: 170, textAlign: 'center' }}>{point.title}{point.partial ? ' (so far)' : ''}</T>
+        <StepBtn icon="chevron-right" label="Later" disabled={idx >= series.length - 1} onPress={() => setSel(idx + 1)} />
+      </View>
+    </>
+  );
+  const head = (t) => <T size={11} weight="semi" color={th.faint} style={{ letterSpacing: 1.4, marginTop: 4 }}>{t}</T>;
+
+  // Overview: how the period went.
+  const keptCard = (
+    <Appear>
+      <Card style={{ alignItems: 'center', gap: 2 }}>
+        <T size={11} weight="semi" color={th.faint} style={{ letterSpacing: 1.4 }}>{net >= 0 ? `KEPT THIS ${unit.toUpperCase()}` : `OVERSPENT THIS ${unit.toUpperCase()}`}</T>
+        <T serif size={36} color={net >= 0 ? th.in : th.out}>{app.money(net, { plus: net > 0 })}</T>
+        <T size={12} color={th.faint} center>in − out{savedPts && savedPts.saved ? ` · ${app.money(savedPts.saved, { decimals: 0 })} also went into the jars` : ''}{!allTime && sum.start ? ` · carried in ${app.money(sum.start, { decimals: 0 })}` : ''}</T>
+      </Card>
+    </Appear>
+  );
+  const cmpRow = (label, value, c, color) => {
+    if (!c) return null;
+    const vals = [[value, null], [c.prevTotal, null], c.count > 1 ? [c.avgTotal, null] : null];
+    const d1 = round2(value - c.prevTotal);
+    const d2 = c.count > 1 ? round2(value - c.avgTotal) : null;
+    const good = (d) => (label === 'Cash out' ? d < 0 : d > 0);
+    const dc = (d) => (Math.abs(d) < 1 ? th.faint : good(d) ? th.in : th.out);
+    if (!value && !c.prevTotal && !c.avgTotal) return null;
+    return (
+      <View key={label} style={{ gap: 6, paddingTop: 10, borderTopWidth: 1, borderTopColor: th.line }}>
+        <T size={13.5} weight="semi">{label}</T>
+        <View style={{ flexDirection: 'row', gap: 6 }}>
+          {vals.map((x, i) => (x ? (
+            <View key={i} style={{ flex: 1, alignItems: 'center', paddingVertical: 7, borderRadius: 10, backgroundColor: i === 0 ? alpha(color, 0.14) : th.soft, borderWidth: i === 0 ? 1 : 0, borderColor: alpha(color, 0.35) }}>
+              <T serif size={16}>{app.money(x[0], { decimals: 0 })}</T>
+              {i === 1 ? <T size={10.5} color={th.faint}> </T> : <T size={10.5} color={i === 0 ? dc(d1) : dc(d2)}>{i === 0 ? diffText(d1) : diffText(d2)}</T>}
+            </View>
+          ) : null))}
+        </View>
+      </View>
+    );
+  };
+  const compared = cmpOut || cmpIn ? (
+    <Card style={{ gap: 8 }}>
+      <View style={{ flexDirection: 'row' }}>
+        {[point.partial ? `${point.title.split(' ')[0]} so far` : point.title.split(' ')[0], cmpName || 'Before', (cmpOut || cmpIn).count > 1 ? 'Your average' : null].filter(Boolean).map((l) => <T key={l} size={11.5} color={th.faint} center style={{ flex: 1 }}>{l}</T>)}
+      </View>
+      {cmpRow('Cash out', point.expense, cmpOut, th.out)}
+      {cmpRow('Cash in', point.income, cmpIn, th.in)}
+      {point.partial ? <T size={11.5} color={th.faint}>Each column counts the same {stats ? stats.days : ''} days, so the comparison is fair.</T> : null}
+    </Card>
+  ) : null;
+  const bars = series.filter((x) => !x.all);
+  const barMax = Math.max(1, ...bars.map((x) => Math.max(x.income, x.expense)));
+  const trend = bars.length > 1 ? (
+    <Card style={{ gap: 6 }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+        <T size={12} color={th.faint}><T size={12} color={th.in}>■</T> In  <T size={12} color={th.out}>■</T> Out</T>
+        <T size={12} color={th.faint}>{view === 'weekly' ? `last ${bars.length} weeks` : view === 'yearly' ? 'by year' : `last ${bars.length} months`}</T>
+      </View>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-end', height: 110, gap: 6 }}>
+        {bars.map((x, i) => {
+          const on = i === idx;
+          return (
+            <Pressable key={x.key} onPress={() => setSel(i)} accessibilityRole="button" accessibilityLabel={`${x.title}: in ${app.money(x.income, { decimals: 0 })}, out ${app.money(x.expense, { decimals: 0 })}`} style={{ flex: 1, alignItems: 'center', gap: 4 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 2, height: 90 }}>
+                <View style={{ width: 9, height: Math.max(2, (x.income / barMax) * 90), borderRadius: 3, backgroundColor: th.in, opacity: on ? 1 : 0.5 }} />
+                <View style={{ width: 9, height: Math.max(2, (x.expense / barMax) * 90), borderRadius: 3, backgroundColor: th.out, opacity: on ? 1 : 0.5 }} />
+              </View>
+              <T size={10} color={on ? th.ink : th.faint} weight={on ? 'semi' : 'regular'} numberOfLines={1}>{x.label.split(' ')[0]}</T>
+            </Pressable>
+          );
+        })}
+      </View>
+    </Card>
+  ) : null;
+  const oneLine = (
+    <Card onPress={() => nav.openSheet('info', {
+      title: `${point.title}${point.partial ? ' (so far)' : ''}`,
+      rows: [
+        { label: startLabel, value: app.money(sum.start) },
+        sum.openingIn ? { label: 'Opening balance (not cash in)', value: app.money(sum.openingIn), tone: 'muted' } : null,
+        { label: 'Cash in', value: app.money(point.income, { plus: true }), tone: 'in' },
+        { label: 'Cash out', value: app.money(-point.expense), tone: 'out' },
+        sum.other ? { label: 'Lent, borrowed, paid back (not counted)', value: app.money(sum.other, { plus: sum.other > 0 }), tone: 'muted' } : null,
+        { label: sum.current ? 'You have now' : `On ${fmtShort(pTo)}`, value: app.money(sum.end), bold: true },
+        sum.ahead ? { label: `Upcoming by ${untilWord}`, value: app.money(sum.ahead.total, { plus: sum.ahead.total > 0 }), tone: 'warn' } : null,
+        sum.ahead ? { label: `You'll have on ${untilWord}`, value: app.money(sum.ahead.after), bold: true } : null,
+        !allTime && totals.n > 1 ? { label: 'Average cash out', value: `${app.money(totals.avgExp)} a ${unit}`, tone: 'muted' } : null,
+        secNet ? { label: `Saved in ${secNet.currency}`, value: `≈ ${fmtApprox(secNet.amount, secNet.currency)}`, tone: 'muted' } : null,
+      ],
+    })} style={{ gap: 6 }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+        <T size={13} color={th.muted}>{allTime ? fmtShort(first) : fmtShort(pFrom)}</T>
+        <T size={14} weight="semi">{app.money(sum.start)}</T>
+      </View>
+      <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 14 }}>
+        <T size={13} color={th.in}>{app.money(point.income, { plus: true })} in</T>
+        <T size={13} color={th.out}>{app.money(-point.expense)} out</T>
+      </View>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+        <T size={13} color={th.muted}>{sum.current ? 'Now' : fmtShort(pTo)}</T>
+        <T size={14} weight="semi">{app.money(sum.end)}</T>
+      </View>
+    </Card>
+  );
+  const statsCard = stats ? (
+    <Card pad={0} style={{ paddingHorizontal: 16 }}>
+      <Row first label="No-spend days" value={`${stats.noSpend} of ${stats.days}`} chevron={false} minHeight={46} />
+      <Row label="Everyday spending" sub="Leaves out repeats like rent" value={`≈ ${app.money(stats.everyday, { decimals: 0 })} a day`} chevron={false} minHeight={46} />
+      {splitNow && splitNow.pay > 0 ? <Row label="Your split" sub={`needs / wants / saved, aim ${splitNow.aim.needs}/${splitNow.aim.wants}/${splitNow.aim.savings}`} value={`${splitNow.pct.needs} / ${splitNow.pct.wants} / ${splitNow.pct.savings}`} onPress={() => setTab('budgets')} minHeight={46} /> : null}
+    </Card>
+  ) : null;
+
   return (
     <View style={{ flex: 1, backgroundColor: th.bg }}>
       <TabTint tab="Reports" />
       <Backdrop />
       <View style={{ paddingLeft: 20, paddingTop: insets.top + 10, paddingBottom: 6 }}><T size={28} serif>Reports</T></View>
       <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 120 + insets.bottom, gap: 14 }}>
-        <Seg items={[{ id: 'spending', label: 'Spending' }, { id: 'budgets', label: 'Budgets' }, { id: 'savings', label: 'Savings' }]} value={tab === 'goals' ? 'savings' : tab} onChange={setTab} />
-        {tab === 'budgets' ? <Budgets /> : tab === 'goals' || tab === 'savings' ? <><SavingsReport /><Goals /></> : (
-        <>
-        {recap ? <RecapCard month={recap} onClose={() => setRecap(null)} onSee={() => { setPick(recap); setRecap(null); if (view !== 'monthly') setView('monthly'); }} /> : null}
-        <Seg small style={{ alignSelf: 'center', width: 240 }} items={[{ id: 'weekly', label: 'Week' }, { id: 'monthly', label: 'Month' }, { id: 'cumulative', label: 'Total' }]} value={view} onChange={setView} />
-        {view !== 'cumulative' ? (
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: -4 }}>
-            <StepBtn icon="chevron-left" label="Earlier" disabled={idx <= 0} onPress={() => setSel(idx - 1)} />
-            <T size={13} weight="medium" style={{ minWidth: 150, textAlign: 'center' }}>{point.title}{point.partial ? ' (so far)' : ''}</T>
-            <StepBtn icon="chevron-right" label="Later" disabled={idx >= series.length - 1} onPress={() => setSel(idx + 1)} />
-          </View>
-        ) : null}
-        <Appear delay={60}><Tilt depth={0.6}><MoneyGraph saved={savedPts} lines={lines} word={view === 'weekly' ? 'this week' : view === 'monthly' ? 'this month' : `since ${fmtShort(first)}`} total={view === 'cumulative'} money={app.money} motion={!data.reduceMotion} /></Tilt></Appear>
-
-        <View style={{ flexDirection: 'row', gap: 6 }}>
-          <Chip label="Cash out" on={!showIncome} onPress={() => setShowIncome(false)} />
-          <Chip label="Cash in" on={showIncome} onPress={() => setShowIncome(true)} />
-        </View>
-        {cmp ? (
-          <Card pad={12} style={{ gap: 4 }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-              <T size={13}>vs {cmpName}{point.partial ? ' (so far)' : ''}</T>
-              <T size={13} weight="medium" color={diffColor(catSumAll - cmp.prevTotal)}>{diffText(round2(catSumAll - cmp.prevTotal))}</T>
-            </View>
-            {cmp.count > 1 ? (
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                <T size={13}>vs your average {view === 'weekly' ? 'week' : 'month'}</T>
-                <T size={13} weight="medium" color={diffColor(catSumAll - cmp.avgTotal)}>{diffText(round2(catSumAll - cmp.avgTotal))}</T>
-              </View>
+        <Seg items={[{ id: 'overview', label: 'Overview' }, { id: 'spending', label: 'Spending' }, { id: 'budgets', label: 'Budgets' }, { id: 'savings', label: 'Savings' }]} value={tab === 'goals' ? 'savings' : tab} onChange={setTab} />
+        {tab === 'budgets' ? <Budgets /> : tab === 'goals' || tab === 'savings' ? <><SavingsReport /><Goals /></> : tab === 'overview' ? (
+          <>
+            <YearRecapCard />
+            {recap ? <RecapCard month={recap} onClose={() => setRecap(null)} onSee={() => { setPick(recap); setRecap(null); if (view !== 'monthly') setView('monthly'); }} /> : null}
+            {periodBar}
+            {keptCard}
+            <Appear delay={60}><Tilt depth={0.6}><MoneyGraph saved={savedPts} lines={lines} word={view === 'weekly' ? 'this week' : view === 'yearly' ? (allTime ? `since ${fmtShort(first)}` : 'this year') : 'this month'} total={allTime} money={app.money} motion={!data.reduceMotion} /></Tilt></Appear>
+            {compared ? <>{head('COMPARED')}{compared}</> : null}
+            {trend}
+            {head(`THE ${allTime ? 'WHOLE TIME' : unit.toUpperCase()} IN ONE LINE`)}
+            {oneLine}
+            {statsCard}
+            {allTime && balances.length ? (
+              <Card pad={0} style={{ paddingHorizontal: 16, paddingTop: 14, paddingBottom: 4 }}>
+                <T size={16} weight="semi" style={{ marginBottom: 4 }}>Balance at the end of each month</T>
+                {balances.slice().reverse().map((b, i) => (
+                  <Row key={b.key} first={i === 0} minHeight={46} label={b.current ? `${monthLabel(b.key, true)} (today)` : monthLabel(b.key, true)} value={<Balance value={b.balance} size={15} />}
+                    onPress={() => nav.setTab('Records', { from: `${b.key}-01`, to: lastDayOfMonth(b.key) })} />
+                ))}
+              </Card>
             ) : null}
-          </Card>
-        ) : null}
-        {slices.length ? <Appear delay={160}><Donut prev={prevCats} up={!showIncome} slices={slices} label={showIncome ? 'CASH IN' : 'CASH OUT'} money={app.money} onOpen={(k) => k !== 'other' && k !== 'none' && nav.push('category', { id: k, from: pFrom, to: pTo })} /></Appear>
-          : <T size={14} color={th.faint}>{showIncome ? 'No cash in' : 'No cash out'} {view === 'cumulative' ? 'yet' : 'in this period'}</T>}
-
-        {cats.length ? (
+          </>
+        ) : (
           <>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-              <T size={13} color={th.muted}>{showIncome ? 'Top cash in' : 'Top spending'}</T>
-              <Pressable onPress={() => nav.push('breakdown', { kind: showIncome ? 'income' : 'expense', from: pFrom, to: pTo, title: view === 'cumulative' ? `Since ${fmtShort(first)}` : point.title })} accessibilityRole="button" hitSlop={8}><T size={13} weight="medium" color={th.chipOn}>All categories ›</T></Pressable>
+            {periodBar}
+            <View style={{ flexDirection: 'row', gap: 6 }}>
+              <Chip label="Cash out" on={!showIncome} onPress={() => setShowIncome(false)} />
+              <Chip label="Cash in" on={showIncome} onPress={() => setShowIncome(true)} />
             </View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -20 }} contentContainerStyle={{ paddingHorizontal: 20, gap: 10 }}>
-              {cats.slice(0, 8).map((c) => {
-                const cat = data.categories[c.categoryId];
-                const col = showIncome && !cat ? th.in : catColor(cat);
-                const pct = Math.round((c.total / catSum) * 100);
-                const before = prevCats ? prevCats[c.categoryId] : undefined;
-                const diff = before === undefined ? null : round2(c.total - before);
-                const prevName = cmpName;
-                const avg = cmp ? cmp.avgCats[c.categoryId] : undefined;
-                const vsAvg = avg === undefined ? null : round2(c.total - avg);
-                return (
-                  <Squish key={c.categoryId} onPress={() => cat && !cat.deleted && nav.push('category', { id: c.categoryId, from: pFrom, to: pTo })} accessibilityLabel={`${cat ? cat.name : 'No category'}, ${app.money(c.total)}, ${pct}%`}
-                    style={{ width: 142, borderRadius: 20, padding: 13, gap: 6, backgroundColor: alpha(col, 0.12), borderWidth: 1, borderColor: alpha(col, 0.3) }}>
-                    <View style={{ width: 36, height: 36, borderRadius: 11, backgroundColor: alpha(col, 0.22), alignItems: 'center', justifyContent: 'center' }}><T size={19}>{cat && !cat.deleted ? cat.emoji : '🏷️'}</T></View>
-                    <T size={13} color={th.muted} numberOfLines={1}>{cat && !cat.deleted ? cat.name : 'No category'}</T>
-                    <T serif size={22}>{app.money(c.total, { decimals: 0 })}</T>
-                    <View style={{ height: 4, borderRadius: 2, backgroundColor: alpha(col, 0.18), overflow: 'hidden' }}><View style={{ width: `${pct}%`, height: '100%', backgroundColor: col }} /></View>
-                    <T size={11.5} color={th.faint} numberOfLines={1}>{pct}%{prevCats ? ' · ' : ''}{!prevCats ? '' : diff === null ? 'new' : Math.abs(diff) < 1 ? `same as ${prevName}` : <T size={11.5} color={diffColor(diff)}>{diffText(diff, true)} vs {prevName}</T>}</T>
-                    {cmp && cmp.count > 1 ? <T size={11.5} color={vsAvg === null ? th.faint : diffColor(vsAvg)} numberOfLines={1}>{vsAvg === null ? 'new' : Math.abs(vsAvg) < 1 ? 'same as your avg' : `${diffText(vsAvg, true)} vs avg`}</T> : null}
-                  </Squish>
-                );
-              })}
-            </ScrollView>
+            {slices.length ? <Appear delay={60}><Donut prev={prevCats} up={!showIncome} slices={slices} label={showIncome ? 'CASH IN' : 'CASH OUT'} money={app.money} onOpen={(k) => k !== 'other' && k !== 'none' && nav.push('category', { id: k, from: pFrom, to: pTo })} /></Appear>
+              : <T size={14} color={th.faint}>{showIncome ? 'No cash in' : 'No cash out'} {allTime ? 'yet' : 'in this period'}</T>}
+            {cats.length ? (
+              <>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  {head('CATEGORIES')}
+                  {cmp ? <T size={11.5} color={th.faint}>vs {cmpName}{cmp.count > 1 ? ' / vs avg' : ''}</T> : null}
+                </View>
+                <Card pad={0} style={{ paddingHorizontal: 14 }}>
+                  {cats.map((c, i) => {
+                    const cat = data.categories[c.categoryId];
+                    const col = showIncome && !cat ? th.in : catColor(cat);
+                    const pct = Math.round((c.total / catSum) * 100);
+                    const before = prevCats ? prevCats[c.categoryId] : undefined;
+                    const diff = before === undefined ? null : round2(c.total - before);
+                    const avg = cmp && cmp.count > 1 ? cmp.avgCats[c.categoryId] : undefined;
+                    const vsAvg = avg === undefined ? null : round2(c.total - avg);
+                    const name = cat && !cat.deleted ? cat.name : 'No category';
+                    return (
+                      <Pressable key={c.categoryId} onPress={() => cat && !cat.deleted && nav.push('category', { id: c.categoryId, from: pFrom, to: pTo })} accessibilityRole="button" accessibilityLabel={`${name}, ${app.money(c.total)}, ${pct}%`}
+                        style={{ paddingVertical: 10, gap: 6, borderTopWidth: i ? 1 : 0, borderTopColor: th.line }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                          <Bubble emoji={cat && !cat.deleted ? cat.emoji : '🏷️'} color={col} size={38} />
+                          <View style={{ flex: 1 }}>
+                            <T size={14.5} weight="medium" numberOfLines={1}>{name}</T>
+                            <T size={12} color={th.faint}>{c.count ? `${c.count} ${c.count === 1 ? 'record' : 'records'} · ` : ''}{pct}%</T>
+                          </View>
+                          <View style={{ alignItems: 'flex-end' }}>
+                            <T size={14.5} weight="semi">{app.money(c.total)}</T>
+                            {prevCats ? (
+                              <T size={11.5} color={th.faint}>
+                                {diff === null ? 'new' : <T size={11.5} color={diffColor(diff)}>{diffText(diff, true)}</T>}
+                                {cmp && cmp.count > 1 ? ' / ' : ''}
+                                {cmp && cmp.count > 1 ? (vsAvg === null ? 'new' : <T size={11.5} color={diffColor(vsAvg)}>{diffText(vsAvg, true)}</T>) : null}
+                              </T>
+                            ) : null}
+                          </View>
+                        </View>
+                        <View style={{ height: 4, borderRadius: 2, backgroundColor: alpha(col, 0.15), overflow: 'hidden', marginLeft: 50 }}><View style={{ width: `${Math.max(pct, 1)}%`, height: '100%', backgroundColor: col }} /></View>
+                      </Pressable>
+                    );
+                  })}
+                </Card>
+              </>
+            ) : null}
+            {!showIncome && weekdays ? (
+              <>
+                {head('WHEN YOU SPEND')}
+                <Card style={{ gap: 8 }}>
+                  {(() => {
+                    const order = ws === 0 ? [0, 1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5, 6, 0];
+                    const mx = Math.max(1, ...weekdays);
+                    const top = order.reduce((b, d) => (weekdays[d] > weekdays[b] ? d : b), order[0]);
+                    const wk = order.filter((d) => d !== 0 && d !== 6);
+                    const wkAvg = round2(wk.reduce((t, d) => t + weekdays[d], 0) / wk.length);
+                    return (
+                      <>
+                        <View style={{ flexDirection: 'row', alignItems: 'flex-end', height: 80, gap: 8 }}>
+                          {order.map((d) => (
+                            <View key={d} style={{ flex: 1, alignItems: 'center', gap: 4 }}>
+                              <View style={{ width: '70%', height: Math.max(3, (weekdays[d] / mx) * 62), borderRadius: 5, backgroundColor: d === top ? th.out : alpha(th.lineA || th.ink, 0.55) }} />
+                              <T size={10.5} color={th.faint}>{'SMTWTFS'[d]}</T>
+                            </View>
+                          ))}
+                        </View>
+                        <T size={13}>{['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays'][top]} cost you <T size={13} weight="bold">{app.money(weekdays[top], { decimals: 0 })}</T> on average. Weekdays <T size={13} weight="bold">{app.money(wkAvg, { decimals: 0 })}</T>.</T>
+                        <T size={11.5} color={th.faint}>Last 8 weeks, leaving out repeats like rent.</T>
+                      </>
+                    );
+                  })()}
+                </Card>
+              </>
+            ) : null}
+            {tagList.length ? (
+              <>
+                {head('TAGS')}
+                <Card pad={0} style={{ paddingHorizontal: 16 }}>
+                  {tagList.slice(0, 6).map((x, i) => (
+                    <Row key={x.tag} first={i === 0} left={<View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: th.soft, alignItems: 'center', justifyContent: 'center' }}><T size={15} color={th.muted}>#</T></View>}
+                      label={x.tag} sub={`${x.count} ${x.count === 1 ? 'record' : 'records'}`} value={<Amount value={x.total} kind={x.total < 0 ? 'out' : 'in'} size={14} />} chevron={false}
+                      onPress={() => nav.setTab('Records', { q: `#${x.tag}`, from: pFrom, to: pTo })} />
+                  ))}
+                </Card>
+              </>
+            ) : null}
+            {!showIncome ? <SubsCard /> : null}
+            {!showIncome ? <ShopsCard from={pFrom || '0000-00-00'} to={pTo} /> : null}
           </>
-        ) : null}
-
-        {tagList.length ? (
-          <>
-            <T size={13} color={th.muted}>Tags</T>
-            <Card pad={0} style={{ paddingHorizontal: 16 }}>
-              {tagList.slice(0, 6).map((x, i) => (
-                <Row key={x.tag} first={i === 0} left={<View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: th.soft, alignItems: 'center', justifyContent: 'center' }}><T size={15} color={th.muted}>#</T></View>}
-                  label={x.tag} sub={`${x.count} ${x.count === 1 ? 'record' : 'records'}`} value={<Amount value={x.total} kind={x.total < 0 ? 'out' : 'in'} size={14} />} chevron={false}
-                  onPress={() => nav.setTab('Records', { q: `#${x.tag}`, from: pFrom, to: pTo })} />
-              ))}
-            </Card>
-          </>
-        ) : null}
-
-        <Card onPress={() => nav.openSheet('info', {
-          title: `${point.title}${point.partial ? ' (so far)' : ''}`,
-          rows: [
-            { label: startLabel, value: app.money(sum.start) },
-            sum.openingIn ? { label: 'Opening balance (not cash in)', value: app.money(sum.openingIn), tone: 'muted' } : null,
-            { label: 'Cash in', value: app.money(point.income, { plus: true }), tone: 'in' },
-            { label: 'Cash out', value: app.money(-point.expense), tone: 'out' },
-            sum.other ? { label: 'Lent, borrowed, paid back (not counted)', value: app.money(sum.other, { plus: sum.other > 0 }), tone: 'muted' } : null,
-            { label: sum.current ? 'You have now' : `On ${fmtShort(pTo)}`, value: app.money(sum.end), bold: true },
-            sum.ahead ? { label: `Upcoming by ${untilWord}`, value: app.money(sum.ahead.total, { plus: sum.ahead.total > 0 }), tone: 'warn' } : null,
-            sum.ahead ? { label: `You'll have on ${untilWord}`, value: app.money(sum.ahead.after), bold: true } : null,
-            view !== 'cumulative' && totals.n > 1 ? { label: 'Average cash out', value: `${app.money(totals.avgExp)} a ${view === 'weekly' ? 'week' : 'month'}`, tone: 'muted' } : null,
-            secNet ? { label: `Saved in ${secNet.currency}`, value: `≈ ${fmtApprox(secNet.amount, secNet.currency)}`, tone: 'muted' } : null,
-          ],
-        })} style={{ gap: 6 }}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-            <T size={13} color={th.muted}>{view === 'cumulative' ? fmtShort(first) : fmtShort(pFrom)}</T>
-            <T size={14} weight="semi">{app.money(sum.start)}</T>
-          </View>
-          <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 14 }}>
-            <T size={13} color={th.in}>{app.money(point.income, { plus: true })} in</T>
-            <T size={13} color={th.out}>{app.money(-point.expense)} out</T>
-          </View>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-            <T size={13} color={th.muted}>{sum.current ? 'Now' : fmtShort(pTo)}</T>
-            <T size={14} weight="semi">{app.money(sum.end)}</T>
-          </View>
-          <View style={{ alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 4, borderRadius: 999, backgroundColor: alpha(net >= 0 ? th.in : th.out, 0.12), marginTop: 2 }}>
-            <T size={12.5} weight="semi" color={net >= 0 ? th.in : th.out}>{net >= 0 ? 'Kept' : 'Overspent'} {app.money(net, { plus: net > 0 })}</T>
-          </View>
-        </Card>
-
-        {view === 'cumulative' && balances.length ? (
-          <Card pad={0} style={{ paddingHorizontal: 16, paddingTop: 14, paddingBottom: 4 }}>
-            <T size={16} weight="semi" style={{ marginBottom: 4 }}>Balance at the end of each month</T>
-            {balances.slice().reverse().map((b, i) => (
-              <Row key={b.key} first={i === 0} minHeight={46} label={b.current ? `${monthLabel(b.key, true)} (today)` : monthLabel(b.key, true)} value={<Balance value={b.balance} size={15} />}
-                onPress={() => nav.setTab('Records', { from: `${b.key}-01`, to: lastDayOfMonth(b.key) })} />
-            ))}
-          </Card>
-        ) : null}
-        </>
         )}
       </ScrollView>
     </View>
@@ -531,6 +672,11 @@ function SavingsReport() {
   const [w, setW] = useState(0);
   const H = 120;
   const total = pts.length ? pts[pts.length - 1].v : 0;
+  // A month of needs, from the last whole month, for the safety net.
+  const needsMonth = useMemo(() => {
+    const prevEnd = addDays(`${now.slice(0, 7)}-01`, -1);
+    return splitOf(data, `${prevEnd.slice(0, 7)}-01`, prevEnd, { flows }).needs;
+  }, [flows, data.categories]);
   let d = null;
   if (w && pts.length > 1) {
     const lo = Math.min(0, ...pts.map((p) => p.v));
@@ -569,6 +715,17 @@ function SavingsReport() {
           </View>
         </Card>
       </Appear>
+      {needsMonth > 0 ? (
+        <Card style={{ gap: 6 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+            <T size={11} color={th.faint} style={{ letterSpacing: 1.3 }}>SAFETY NET</T>
+            <T size={12} color={th.faint}>aim 3 months</T>
+          </View>
+          <T serif size={24} color={th.gold}>{(Math.max(0, total) / needsMonth).toFixed(1)} months <T size={13} color={th.faint}>of needs</T></T>
+          <View style={{ height: 8, borderRadius: 4, backgroundColor: th.soft, overflow: 'hidden' }}><View style={{ width: `${Math.min(100, (Math.max(0, total) / needsMonth / 3) * 100)}%`, height: '100%', backgroundColor: th.gold, borderRadius: 4 }} /></View>
+          <T size={12} color={th.faint}>Jars {money(total, { decimals: 0 })} ÷ your needs {money(needsMonth, { decimals: 0 })} a month (last month)</T>
+        </Card>
+      ) : null}
       <Card pad={0} style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4 }}>
         <T size={13} color={th.muted} style={{ marginBottom: 2 }}>Saved each month</T>
         {months.slice().reverse().map((m, i) => (

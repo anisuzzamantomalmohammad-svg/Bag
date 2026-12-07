@@ -89,6 +89,11 @@ export default function AccountEdit({ id, kind: startKind }) {
         })}
       </View>
       <Field label="Name" value={name} onChangeText={touch(setName)} placeholder="Cash, ANZ, Savings" autoFocus={!old} autoCapitalize="words" />
+      {old && recs.length ? (
+        <Card pad={0} style={{ paddingHorizontal: 16 }}>
+          <Row first label="Balance check" sub="Balance off? Type what the bank shows. Bag adds a dated fix and keeps the history." onPress={() => nav.openSheet('check', { accountId: old.id })} />
+        </Card>
+      ) : null}
       <Card pad={0} style={{ paddingHorizontal: 16 }}>
         <Row first label="Currency" value={`${currency} · ${currencyName(currency)}`} sub={old && recs.length ? 'Fixed once the account has records' : undefined} onPress={old && recs.length ? undefined : () => nav.openSheet('currency', { value: currency, onPick: touch(setCurrency) })} />
         <Row label="Opening balance" right={
@@ -96,7 +101,7 @@ export default function AccountEdit({ id, kind: startKind }) {
         } />
         <Row label="Balance on" value={openingDate ? fmtDate(openingDate) : 'Not set'} onPress={() => nav.openSheet('date', { value: openingDate, title: 'Opening balance on', onPick: touch(setOpeningDate) })} />
       </Card>
-      <T size={13} color={th.faint} style={{ marginHorizontal: 4 }}>The opening balance is what was in the account before your first record. It isn't income.</T>
+      <T size={13} color={th.faint} style={{ marginHorizontal: 4 }}>{old && recs.length ? 'The opening balance is what was there before your first record. To fix today\'s balance, use Balance check above, so the history stays right.' : "The opening balance is what was in the account before your first record. It isn't income."}</T>
       {kind === 'savings' ? (
         <Card pad={0} style={{ paddingHorizontal: 16 }}>
           <Row first label="A jar for" value={jarOf === 'cash' ? '💵 Cash' : '🏦 Bank money'} onPress={() => { dirty.current = true; setJarOf(jarOf === 'cash' ? 'bank' : 'cash'); }} />

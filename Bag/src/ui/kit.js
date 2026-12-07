@@ -10,6 +10,7 @@ import { useNav } from '../nav';
 import Svg, { Circle } from 'react-native-svg';
 import { alpha } from '../lib/look';
 import { feel } from '../lib/feel';
+import { LineIcon, hasLine } from './lineicons';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
@@ -32,14 +33,26 @@ export function useTheme() {
   return useApp().theme;
 }
 
+// The font for titles and numbers (Settings › Look › Font). [normal, strong]
+export const DISPLAY = {
+  fraunces: ['Fraunces_400Regular', 'Fraunces_600SemiBold'],
+  bricolage: ['BricolageGrotesque_500Medium', 'BricolageGrotesque_700Bold'],
+  unbounded: ['Unbounded_500Medium', 'Unbounded_600SemiBold'],
+  syne: ['Syne_600SemiBold', 'Syne_700Bold'],
+  inter: ['Inter_500Medium', 'Inter_700Bold'],
+};
+export const displayFont = (th, strong) => (DISPLAY[(th && th.font) || 'fraunces'] || DISPLAY.fraunces)[strong ? 1 : 0];
+
 export function T({ size = 15, weight = 'regular', color, center, style, children, serif, ...rest }) {
   const th = useTheme();
-  const fam = serif ? (weight === 'semi' || weight === 'bold' ? F.serifSemi : F.serif) : F[weight] || F.regular;
+  // Unbounded runs wide, so its titles and numbers come down a little.
+  const wide = serif && th.font === 'unbounded' ? 0.86 : 1;
+  const fam = serif ? displayFont(th, weight === 'semi' || weight === 'bold') : F[weight] || F.regular;
   return (
     <Text
       allowFontScaling
       {...rest}
-      style={[{ fontFamily: fam, fontSize: size * (th.textScale || 1), color: color || th.ink, textAlign: center ? 'center' : undefined, lineHeight: size * (th.textScale || 1) * 1.35 }, style]}
+      style={[{ fontFamily: fam, fontSize: size * wide * (th.textScale || 1), color: color || th.ink, textAlign: center ? 'center' : undefined, lineHeight: size * wide * (th.textScale || 1) * 1.35 }, style]}
     >
       {children}
     </Text>
@@ -176,9 +189,11 @@ export function Seg({ items, value, onChange, style, small }) {
 // A soft coloured square with an emoji: the look of every category.
 export function Bubble({ emoji, color, size = 42, style }) {
   const c = color || '#9AA7B6';
+  const e = emoji || '🏷️';
+  const line = hasLine(e);
   return (
-    <View style={[{ width: size, height: size, borderRadius: size * 0.36, backgroundColor: alpha(c, 0.17), alignItems: 'center', justifyContent: 'center' }, style]}>
-      <Text style={{ fontSize: size * 0.45 }}>{emoji || '🏷️'}</Text>
+    <View style={[{ width: size, height: size, borderRadius: size * 0.3, backgroundColor: alpha(c, line ? 0.15 : 0.17), borderWidth: line ? 1 : 0, borderColor: alpha(c, 0.32), alignItems: 'center', justifyContent: 'center' }, style]}>
+      {line ? <LineIcon emoji={e} size={size * 0.46} color={c} /> : <Text style={{ fontSize: size * 0.45 }}>{e}</Text>}
     </View>
   );
 }
@@ -324,7 +339,7 @@ export function IconBox({ emoji, size = 36, style }) {
   const th = useTheme();
   return (
     <View style={[{ width: size, height: size, borderRadius: size * 0.36, backgroundColor: th.soft, alignItems: 'center', justifyContent: 'center' }, style]}>
-      <Text style={{ fontSize: size * 0.5 }}>{emoji || '🏷️'}</Text>
+      {hasLine(emoji || '🏷️') ? <LineIcon emoji={emoji || '🏷️'} size={size * 0.5} color={th.ink} /> : <Text style={{ fontSize: size * 0.5 }}>{emoji || '🏷️'}</Text>}
     </View>
   );
 }
@@ -434,7 +449,7 @@ export function Sheet({ visible, onClose, title, children, footer }) {
           <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel="Close" />
         </Animated.View>
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ paddingBottom: kb }}>
-          <Animated.View style={{ backgroundColor: th.card, borderTopLeftRadius: 22, borderTopRightRadius: 22, maxHeight: Math.round(winH * 0.9) - insets.top - kb, transform: [{ translateY: a.interpolate({ inputRange: [0, 1], outputRange: [500, 0] }) }] }}>
+          <Animated.View style={{ backgroundColor: th.cardSolid || th.card, borderTopLeftRadius: 22, borderTopRightRadius: 22, maxHeight: Math.round(winH * 0.9) - insets.top - kb, transform: [{ translateY: a.interpolate({ inputRange: [0, 1], outputRange: [500, 0] }) }] }}>
             <View style={{ alignItems: 'center', paddingTop: 10 }}>
               <View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: th.lineStrong }} />
             </View>

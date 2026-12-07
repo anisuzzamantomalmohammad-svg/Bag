@@ -2,12 +2,12 @@
 // The rarely changed ones sit behind Advanced.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { useState } from 'react';
-import { Alert, Linking, View } from 'react-native';
+import { Alert, Linking, Text, View } from 'react-native';
 import { BACKUP_KEY, useApp, DEFAULTS } from '../state/store';
 import { useNav } from '../nav';
-import { Bubble, Button, Card, Field, Icon, Label, Row, Screen, Seg, Sheet, Squish, T, Toggle, useTheme, Press as Pressable } from '../ui/kit';
+import { Bubble, Button, Card, DISPLAY, Field, Icon, Label, Row, Screen, Seg, Sheet, Squish, T, Toggle, useTheme, Press as Pressable } from '../ui/kit';
 import { accountColor, accountEmoji, accountKind } from '../lib/look';
-import { DARK_SETS, LIGHT_SETS, PALETTES } from '../theme/palettes';
+import { DARK_SETS, LIGHT_SETS, PALETTES, setFor, swatchOf } from '../theme/palettes';
 import { initials } from './Home';
 import { currencyName } from '../data/currencies';
 import { fmtDate, ordinal, ymd } from '../lib/dates';
@@ -20,7 +20,6 @@ import { fmt, parseAmount } from '../lib/money';
 import { DOW, defaultIn, groupOf, marginOf } from '../lib/plan';
 import { LOOKS } from '../ui/looks';
 import { NEW_IN } from './WhatsNew';
-import { useCalmReason } from '../ui/live';
 
 const VERSION = require('../../app.json').expo.version;
 const SAMPLE = -1234.5;
@@ -150,7 +149,6 @@ export default function Settings({ section }) {
     nav.openSheet('currency', { value: data.homeCurrency, title: 'Home currency', onPick: (c) => update({ homeCurrency: c }) });
   };
 
-  const calm = useCalmReason();
   const margin = marginOf(data);
   const banks = live(data.accounts).filter((a) => groupOf(a) === 'bank');
   const marginBank = data.accounts[(data.margin || {}).accountId] || data.accounts[defaultIn(data, 'bank')];
@@ -201,6 +199,11 @@ export default function Settings({ section }) {
     money: [
       { key: 'travel', words: 'travel mode trip abroad currency bdt taka', node: (f) => <Row first={f} label="✈️ Travel mode" sub={data.travel && data.travel.on ? `New records start in ${data.travel.currency}` : 'New records start in another currency while you travel'} right={<Toggle value={!!(data.travel && data.travel.on)} onChange={(v) => set('travel', { on: v })} label="Travel mode" />} /> },
       data.travel && data.travel.on ? { key: 'travelCur', words: 'travel currency', node: (f) => <Row first={f} label="Travel currency" value={`${data.travel.currency} · ${currencyName(data.travel.currency)}`} onPress={() => nav.openSheet('currency', { title: 'Travel currency', value: data.travel.currency, onPick: (c) => c && set('travel', { currency: c }) })} /> } : null,
+      { key: 'split', words: 'split needs wants savings 50 30 20 budget pay', node: (f) => <Row first={f} label="Your split" sub="Needs, wants and savings against your pay" value={`${(data.split || {}).needs || 75} / ${(data.split || {}).wants || 10} / ${(data.split || {}).savings || 15}`} onPress={() => nav.push('split')} /> },
+      { key: 'subs', words: 'subscriptions repeats yearly cost still using', node: (f) => <Row first={f} label="Subscriptions" sub="Every repeat except Rent and Bills, with its yearly cost" onPress={() => nav.push('subs')} /> },
+      { key: 'hours', words: 'cost in hours work hourly rate wage', node: (f) => <Row first={f} label="Cost in hours" sub="Under spends over 50: how many hours of work it took" right={<Toggle value={!!(data.hours || {}).on} onChange={(v) => set('hours', { on: v })} label="Cost in hours" />} /> },
+      (data.hours || {}).on ? { key: 'hrate', words: 'hourly rate pay an hour', node: (f) => <Row first={f} label="Pay an hour" right={<Field value={String((data.hours || {}).rate || '')} onChangeText={(v) => set('hours', { rate: v.replace(/[^0-9.]/g, '') })} keyboardType="decimal-pad" placeholder="23.50" inputStyle={{ minHeight: 40, minWidth: 90, textAlign: 'right', paddingHorizontal: 0, backgroundColor: 'transparent' }} accessibilityLabel="Pay an hour" />} /> } : null,
+      (data.hours || {}).on ? { key: 'hjob', words: 'job work name hours', node: (f) => <Row first={f} label="Where you work" right={<Field value={(data.hours || {}).job || ''} onChangeText={(v) => set('hours', { job: v })} placeholder="Optional" inputStyle={{ minHeight: 40, minWidth: 120, textAlign: 'right', paddingHorizontal: 0, backgroundColor: 'transparent' }} accessibilityLabel="Where you work" />} /> } : null,
       { key: 'everyday', words: 'everyday spending average calendar forecast history last month', node: (f) => <Row first={f} label="Everyday spending" sub="For the Upcoming calendar. Rent, bills and subscriptions are left out." value={data.everyday === 'lastMonth' ? 'Last month only' : 'All my history'} onPress={() => choose('Everyday spending from', [['all', 'All my history'], ['lastMonth', 'Last month only']], data.everyday === 'lastMonth' ? 'lastMonth' : 'all', (v) => update({ everyday: v }))} /> },
       { key: 'nextup', words: 'next up home days upcoming bills window', node: (f) => <Row first={f} label="Next up on Home" sub="The 3 soonest, each bill once" value={NEXT_DAYS.find((x) => x[0] === Number(data.nextUpDays || 7)) ? NEXT_DAYS.find((x) => x[0] === Number(data.nextUpDays || 7))[1] : `${data.nextUpDays} days`} onPress={() => choose('Next up looks ahead', [...NEXT_DAYS, ['other', 'Another number…']], NEXT_DAYS.some((x) => x[0] === Number(data.nextUpDays || 7)) ? Number(data.nextUpDays || 7) : 'other', (v) => {
         if (v !== 'other') { update({ nextUpDays: v }); return; }
@@ -229,45 +232,93 @@ export default function Settings({ section }) {
       data.reminders.on !== false ? { key: 'rep', words: 'repeats confirm pending', node: (f) => <Row first={f} label="Did you pay it?" sub="On the day something Upcoming is due" right={<Toggle value={data.reminders.repeats !== false} onChange={(v) => set('reminders', { repeats: v })} label="Did you pay it?" />} /> } : null,
       data.reminders.on !== false ? { key: 'payday', words: 'payday how much came in', node: (f) => <Row first={f} label="Payday" sub="Asks how much came in on the day" right={<Toggle value={data.reminders.payday !== false} onChange={(v) => set('reminders', { payday: v })} label="Payday" />} /> } : null,
       data.reminders.on !== false ? { key: 'monthly', words: 'monthly check in first month summary', node: (f) => <Row first={f} label="Monthly check-in" sub="On the 1st: how last month went" right={<Toggle value={data.reminders.monthly !== false} onChange={(v) => set('reminders', { monthly: v })} label="Monthly check-in" />} /> } : null,
-      data.reminders.on !== false ? { key: 'nudges', words: 'nudges tips budget', node: (f) => <Row first={f} label="Nudges" sub="A heads-up when a budget is running out. Once a week at most." right={<Toggle value={data.reminders.nudges !== false} onChange={(v) => set('reminders', { nudges: v })} label="Nudges" />} /> } : null,
+      data.reminders.on !== false ? { key: 'nudges', words: 'nudges tips budget', node: (f) => <Row first={f} label="Nudges" sub="A heads-up when a budget is running out, or a part of your split goes over. Once a week at most." right={<Toggle value={data.reminders.nudges !== false} onChange={(v) => set('reminders', { nudges: v })} label="Nudges" />} /> } : null,
+      data.reminders.on !== false ? { key: 'sunday', words: 'sunday check in week summary', node: (f) => <Row first={f} label="Sunday check-in" sub="7pm: your week in one line" right={<Toggle value={data.reminders.sunday !== false} onChange={(v) => set('reminders', { sunday: v })} label="Sunday check-in" />} /> } : null,
       data.reminders.on !== false ? { key: 'owed', words: 'owed to me due', node: (f) => <Row first={f} label="Money I lent" sub="On the day it's due back" right={<Toggle value={data.reminders.owed !== false} onChange={(v) => set('reminders', { owed: v })} label="Money I lent" />} /> } : null,
     ],
     look: [
-      { key: 'theme', words: 'dark mode light theme appearance', node: (f) => (
+      { key: 'theme', words: 'dark mode light theme appearance day night auto', node: (f) => (
         <View style={{ paddingVertical: 12, borderTopWidth: f ? 0 : 1, borderTopColor: th.line, gap: 8 }}>
-          <T>Theme</T>
-          <Seg small items={[{ id: 'dark', label: 'Dark' }, { id: 'light', label: 'Light' }, { id: 'auto', label: 'Phone' }]} value={data.themeMode} onChange={(v) => update({ themeMode: v })} />
+          <T>Mode</T>
+          <Seg small items={[{ id: 'dark', label: 'Dark' }, { id: 'light', label: 'Light' }, { id: 'daynight', label: 'Day & night' }, { id: 'auto', label: 'Auto' }]} value={data.themeMode} onChange={(v) => update({ themeMode: v })} />
+          <T size={12.5} color={th.faint}>{data.themeMode === 'daynight' ? 'Light from sunrise, dark from sunset.' : data.themeMode === 'auto' ? 'Follows your phone.' : ' '}</T>
         </View>
       ) },
-      ...[['darkSet', 'Dark colours', DARK_SETS, 'teal'], ['lightSet', 'Light colours', LIGHT_SETS, 'slateLight']].map(([k, label, sets, def]) => ({
-        key: k, words: `colours palette ${label} teal lapis charcoal slate paper`, node: (f) => (
-          <View style={{ paddingVertical: 12, borderTopWidth: f ? 0 : 1, borderTopColor: th.line, gap: 10 }}>
-            <T>{label}</T>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-              {sets.map((id) => {
-                const pal = PALETTES[id];
-                const on = (data[k] || def) === id;
-                const sw = pal.base ? (pal.dark ? ['#0E131A', '#EEF2F6', '#F5C35B'] : ['#F1F3F6', '#18202B', '#C9902E']) : [pal.bg, pal.ink, pal.gold];
-                return (
-                  <Pressable key={id} onPress={() => update({ [k]: id, ...(k === 'darkSet' && data.themeMode === 'light' ? { themeMode: 'dark' } : k === 'lightSet' && data.themeMode === 'dark' ? { themeMode: 'light' } : {}) })} accessibilityRole="radio" accessibilityState={{ selected: on }} accessibilityLabel={pal.name}
-                    style={{ alignItems: 'center', gap: 4, width: 64 }}>
-                    <View style={{ width: 52, height: 52, borderRadius: 16, backgroundColor: sw[0], borderWidth: on ? 2 : 1, borderColor: on ? th.ink : th.line, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 4 }}>
-                      <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: sw[1] }} />
-                      <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: sw[2] }} />
-                    </View>
-                    <T size={11.5} color={on ? th.ink : th.muted} center numberOfLines={1}>{pal.name}</T>
-                  </Pressable>
-                );
-              })}
+      { key: 'pickhow', words: 'colour random each day each open shuffle', node: (f) => (
+        <View style={{ paddingVertical: 12, borderTopWidth: f ? 0 : 1, borderTopColor: th.line, gap: 8 }}>
+          <T>Which colour</T>
+          <Seg small items={[{ id: 'keep', label: 'Keep one' }, { id: 'day', label: 'New each day' }, { id: 'open', label: 'Each open' }]} value={data.colourPick || 'keep'} onChange={(v) => update({ colourPick: v })} />
+          <T size={12.5} color={th.faint}>{(data.colourPick || 'keep') === 'keep' ? 'Tap a colour below to use it.' : 'Picks at random from the ones you tick below, never the same twice in a row.'}</T>
+        </View>
+      ) },
+      ...[['darkSet', 'darkPick', 'Dark colours', DARK_SETS, true], ['lightSet', 'lightPick', 'Light colours', LIGHT_SETS, false]].map(([k, pk, label, sets, dark]) => ({
+        key: k, words: `colours palette ${label} blue glass navy midnight steel ice teal aurora sunset night sky sand mint lilac`, node: (f) => {
+          const mix = (data.colourPick || 'keep') !== 'keep';
+          const ticked = data[pk] || [];
+          const cur = setFor(data[k], dark);
+          return (
+            <View style={{ paddingVertical: 12, borderTopWidth: f ? 0 : 1, borderTopColor: th.line, gap: 10 }}>
+              <T>{label}{mix ? <T size={12.5} color={th.faint}>{`  ·  ${ticked.length} ticked`}</T> : null}</T>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                {sets.map((id) => {
+                  const pal = PALETTES[id];
+                  const on = cur === id;
+                  const tick = ticked.includes(id);
+                  const sw = swatchOf(id);
+                  const pick = () => {
+                    if (mix) update({ [pk]: tick ? ticked.filter((x) => x !== id) : [...ticked, id] });
+                    else update({ [k]: id, ...(dark && data.themeMode === 'light' ? { themeMode: 'dark' } : !dark && data.themeMode === 'dark' ? { themeMode: 'light' } : {}) });
+                  };
+                  return (
+                    <Pressable key={id} onPress={pick} onLongPress={() => update({ [k]: id })} accessibilityRole={mix ? 'checkbox' : 'radio'} accessibilityState={mix ? { checked: tick } : { selected: on }} accessibilityLabel={pal.name}
+                      style={{ alignItems: 'center', gap: 4, width: 62 }}>
+                      <View style={{ width: 50, height: 50, borderRadius: 25, backgroundColor: sw[0], borderWidth: on ? 2 : 1, borderColor: on ? th.ink : th.line, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 4 }}>
+                        <View style={{ width: 11, height: 11, borderRadius: 6, backgroundColor: sw[1] }} />
+                        <View style={{ width: 11, height: 11, borderRadius: 6, backgroundColor: sw[2] }} />
+                        {mix && tick ? <View style={{ position: 'absolute', top: -2, right: -2, width: 18, height: 18, borderRadius: 9, backgroundColor: th.plusA, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: th.bg }}><Icon name="check" size={11} color="#FFFFFF" /></View> : null}
+                      </View>
+                      <T size={11} color={on ? th.ink : th.muted} center numberOfLines={1}>{pal.name}</T>
+                    </Pressable>
+                  );
+                })}
+              </View>
             </View>
-          </View>
-        ),
+          );
+        },
       })),
+      (data.colourPick || 'keep') !== 'keep' ? { key: 'shuffle', words: 'shuffle today colour', node: (f) => {
+        const dark = th.mode === 'dark';
+        const k = dark ? 'darkSet' : 'lightSet';
+        const cur = setFor(data[k], dark);
+        return <Row first={f} label={`Today: ${PALETTES[cur].name}`} sub="Tap a colour above and hold it to keep it for today" value="Shuffle" onPress={() => {
+          const list = (dark ? data.darkPick : data.lightPick) || [];
+          const others = list.filter((x) => x !== cur);
+          if (others.length) update({ [k]: others[Math.floor(Math.random() * others.length)] });
+        }} />;
+      } } : null,
+      { key: 'font', words: 'font fraunces numbers titles typeface', node: (f) => (
+        <View style={{ paddingVertical: 12, borderTopWidth: f ? 0 : 1, borderTopColor: th.line, gap: 10 }}>
+          <T>Font for titles and numbers</T>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {[['fraunces', 'Fraunces'], ['bricolage', 'Bricolage'], ['unbounded', 'Unbounded'], ['syne', 'Syne'], ['inter', 'Plain']].map(([id, name]) => {
+              const on = (data.font || 'fraunces') === id;
+              return (
+                <Pressable key={id} onPress={() => update({ font: id })} accessibilityRole="radio" accessibilityState={{ selected: on }} accessibilityLabel={`${name} font`}
+                  style={{ minWidth: 96, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 14, borderWidth: on ? 2 : 1, borderColor: on ? th.ink : th.line, backgroundColor: th.card }}>
+                  <Text style={{ fontFamily: DISPLAY[id][1], fontSize: id === 'unbounded' ? 17 : 20, color: th.ink }}>1,403</Text>
+                  <T size={11.5} color={th.muted}>{name}</T>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      ) },
       { key: 'looks', words: 'look background coins world country design culture', node: (f) => <Row first={f} label="Background" sub={data.backdrop === false ? 'Off' : `${pickedLooks.length} picked · ${LOOK_MODE[(data.looks || {}).mode] || LOOK_MODE.each}`} value={data.backdrop === false ? '' : (LOOKS.find((l) => l.id === data.lookNow) || LOOKS[0]).name} onPress={() => nav.openSheet('looks', {})} /> },
       { key: 'vibe', words: 'vibration haptic feedback buzz', node: (f) => <Row first={f} label="Vibration" sub="A small tap when you press things" right={<Toggle value={data.vibration !== false} onChange={(v) => update({ vibration: v })} label="Vibration" />} /> },
-      { key: 'reduce', words: 'reduce motion calm animations battery', node: (f) => <Row first={f} label="Reduce motion" sub={calm === 'battery' ? 'Things are still now because battery saver is on' : calm === 'system' ? "Things are still now because the phone's Remove animations is on (Settings › Accessibility)" : 'Stops floating coins, folding cards and tilt. Battery saver does this too.'} right={<Toggle value={!!data.reduceMotion} onChange={(v) => update({ reduceMotion: v })} label="Reduce motion" />} /> },
+      { key: 'reduce', words: 'reduce motion calm animations battery', node: (f) => <Row first={f} label="Reduce motion" sub="Stops the moving lights, floating coins, folding cards and tilt. Battery saver only rests the lights." right={<Toggle value={!!data.reduceMotion} onChange={(v) => update({ reduceMotion: v })} label="Reduce motion" />} /> },
       !data.reduceMotion ? { key: 'tilt', words: 'tilt 3d motion sensor lean', node: (f) => <Row first={f} label="Tilt" sub="Cards lean a little as you tilt the phone" right={<Toggle value={data.tilt !== false} onChange={(v) => update({ tilt: v })} label="Tilt" />} /> } : null,
       { key: 'wunder', words: 'widget home screen under number', node: (f) => <Row first={f} label="Widget: under the number" value={WIDGET_UNDER[(data.widget || {}).under || 'by']} onPress={() => choose('Under the widget number', Object.entries(WIDGET_UNDER), (data.widget || {}).under || 'by', (v) => set('widget', { under: v }))} /> },
+      { key: 'wsmall', words: 'widget small 2x1 wants left to spend', node: (f) => <Row first={f} label="Small widget shows" value={(data.widget || {}).small === 'wants' ? 'Wants left this week' : 'To spend'} onPress={() => choose('Small widget shows', [['spend', 'To spend'], ['wants', 'Wants left this week']], (data.widget || {}).small || 'spend', (v) => set('widget', { small: v }))} /> },
       { key: 'wcoming', words: 'widget coming upcoming bills', node: (f) => <Row first={f} label="Widget: what's coming" sub="On a taller widget" right={<Toggle value={(data.widget || {}).coming !== false} onChange={(v) => set('widget', { coming: v })} label="Widget shows what's coming" />} /> },
       { key: 'whatsnew', words: 'whats new changes version', node: (f) => <Row first={f} label={`What's new in ${NEW_IN}`} onPress={() => nav.push('whatsnew')} /> },
       { key: 'cashcheck', words: 'cash check wallet sunday count', node: (f) => <Row first={f} label="Sunday wallet count" sub="Home asks you to count your wallet if you haven't that week" right={<Toggle value={data.cashCheck !== false} onChange={(v) => update({ cashCheck: v })} label="Sunday cash check" />} /> },
@@ -311,6 +362,7 @@ export default function Settings({ section }) {
     ],
     data: [
       { key: 'export', words: 'export excel xlsx file', node: (f) => <Row first={f} left={<Icon name="download" size={18} color={th.muted} />} label="Export to Excel" onPress={() => nav.openSheet('export', {})} /> },
+      { key: 'bank', words: 'import bank csv anz asb bnz kiwibank westpac statement', node: (f) => <Row first={f} left={<Icon name="file-text" size={18} color={th.muted} />} label="Import from bank" sub="A CSV file from ANZ, ASB, BNZ, Kiwibank or Westpac" onPress={() => nav.push('bankimport')} /> },
       { key: 'import', words: 'import excel xlsx cash book file', node: (f) => <Row first={f} left={<Icon name="upload" size={18} color={th.muted} />} label="Import from Excel" onPress={() => nav.push('import')} /> },
       { key: 'acc', words: 'accounts bank cash', node: (f) => <Row first={f} left={<Icon name="credit-card" size={18} color={th.muted} />} label="Accounts" onPress={() => nav.push('accounts')} /> },
       { key: 'cat', words: 'categories emoji', node: (f) => <Row first={f} left={<Icon name="tag" size={18} color={th.muted} />} label="Categories" onPress={() => nav.push('categories')} /> },
@@ -328,6 +380,8 @@ export default function Settings({ section }) {
       { key: 'dtype', words: 'new records start as default type', node: (f) => <Row first={f} label="New records start as" value={TYPE_LABEL[data.defaults.type] || 'Cash out'} onPress={() => choose('New records start as', Object.entries(TYPE_LABEL), data.defaults.type, (v) => set('defaults', { type: v }))} /> },
       { key: 'dacc', words: 'default account new records', node: (f) => <Row first={f} label="Account for new records" value={data.defaults.account === 'last' ? 'Last one used' : (data.accounts[data.defaults.account] || {}).name || 'Last one used'} onPress={() => choose('Account for new records', [['last', 'Last one used'], ...live(data.accounts).map((a) => [a.id, a.name])], data.defaults.account, (v) => set('defaults', { account: v }))} /> },
       { key: 'fill', words: 'fill category from name suggestions', node: (f) => <Row first={f} label="Fill in the category" sub="When you pick a name you've used before" right={<Toggle value={data.defaults.fillCategory !== false} onChange={(v) => set('defaults', { fillCategory: v })} label="Fill in the category" />} /> },
+      { key: 'addopen', words: 'add open with details items quick save', node: (f) => <Row first={f} label="Open Add with details" sub="Off: quick Add, details one tap away" right={<Toggle value={data.addOpen === 'details'} onChange={(v) => update({ addOpen: v ? 'details' : 'quick' })} label="Open Add with details" />} /> },
+      { key: 'guess', words: 'guess the place shop location near', node: (f) => <Row first={f} label="Guess the place" sub="When you're near a place you've saved, and location is allowed" right={<Toggle value={data.guessPlace !== false} onChange={(v) => update({ guessPlace: v })} label="Guess the place" />} /> },
       { key: 'reset', words: 'reset look colours defaults', node: (f) => <Row first={f} label={<T color={th.danger}>Reset look and defaults</T>} chevron={false} onPress={() => Alert.alert('Reset look and defaults?', 'Your records stay as they are.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Reset', onPress: () => update({ homeCards: DEFAULTS.homeCards, themeMode: DEFAULTS.themeMode, accent: DEFAULTS.accent, moneyColours: DEFAULTS.moneyColours, textSize: DEFAULTS.textSize, defaults: DEFAULTS.defaults, numbers: DEFAULTS.numbers }) }])} /> },
     ],
     about: [

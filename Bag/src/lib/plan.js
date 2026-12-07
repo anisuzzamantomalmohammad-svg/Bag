@@ -282,10 +282,22 @@ function effectOn(r, accountId) {
 // then each day's bills, pay and saves, less your everyday spending.
 // { account, everyday, start, days: { ymd: { start, end, items } }, firstNeg }
 export function forecast(data, { account, days = 70, flows = allFlows(data), homePerUnit, now = todayYmd() } = {}) {
-  const acc = account || watchedAccount(data);
-  if (!acc) return null;
-  const start = accountBalance(data, acc, { flows, homePerUnit }).home;
-  const info = everydayInfo(data, [acc.id], { flows, now });
+  // account 'all': every account together (the calendar, 2.6).
+  let acc = account === 'all' ? null : account || watchedAccount(data);
+  let ids;
+  let start;
+  if (account === 'all') {
+    const list = live(data.accounts);
+    if (!list.length) return null;
+    ids = list.map((a) => a.id);
+    acc = { id: 'all', name: 'All accounts', ids, all: true };
+    start = round2(list.reduce((t, a) => t + accountBalance(data, a, { flows, homePerUnit }).home, 0));
+  } else {
+    if (!acc) return null;
+    ids = [acc.id];
+    start = accountBalance(data, acc, { flows, homePerUnit }).home;
+  }
+  const info = everydayInfo(data, ids, { flows, now });
   const everyday = info.perDay;
   const until = addDays(now, days);
   const byDay = {};
@@ -293,7 +305,7 @@ export function forecast(data, { account, days = 70, flows = allFlows(data), hom
   comingUp(data, { days, now, people: false }).forEach((it) => {
     if (it.date <= now || it.date > until) return;
     const r = itemRecord(it);
-    const v = effectOn(r, acc.id);
+    const v = round2(ids.reduce((t, id) => t + effectOn(r, id), 0));
     if (!v) return;
     const toJar = r.type === 'transfer' && isJar(data.accounts[r.toAccountId]);
     const cat = data.categories[r.categoryId];
@@ -306,7 +318,7 @@ export function forecast(data, { account, days = 70, flows = allFlows(data), hom
   });
   // Paydays you told Bag about (the amount you gave, or your usual pay).
   paydayItems(data, addDays(now, 1), until, { flows, now }).forEach((x) => {
-    if (x.accountId !== acc.id) return;
+    if (!ids.includes(x.accountId)) return;
     push(x.date, { key: x.key, date: x.date, amount: x.amount, name: x.name, emoji: '💼', kind: 'in', payday: true, guess: x.guess });
   });
   const out = { account: acc, everyday, everydayInfo: info, start, days: {}, firstNeg: null };
@@ -424,4 +436,21 @@ export function goalOf(data, jar, { flows = allFlows(data), homePerUnit, now = t
   }
   if (g.by < now) track = 'late';
   return { ...g, have, target, left, share, done: false, perWeek, perMonth, weeks: Math.round(weeks), track };
+}
+
+// A stretch in numbers, for Reports › Overview: days with no spending, the
+// everyday spending a day (leaving out repeats and paying back debts), and
+// how many days it covers so far.
+export function stretchStats(data, from, to, { flows = allFlows(data), now = todayYmd() } = {}) {
+  const end = to > now ? now : to;
+  const days = Math.max(1, daysBetween(from, end) + 1);
+  const spentOn = new Set();
+  let everyday = 0;
+  flows.forEach((f) => {
+    if (f.count !== 'expense' || f.date < from || f.date > end) return;
+    spentOn.add(f.date);
+    if (f.payment || (f.record && f.record.repeatId)) return;
+    everyday += -f.home;
+  });
+  return { days, noSpend: Math.max(0, days - spentOn.size), everyday: round2(Math.max(0, everyday) / days) };
 }

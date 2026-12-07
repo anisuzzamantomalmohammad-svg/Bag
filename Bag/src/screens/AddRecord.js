@@ -6,15 +6,20 @@ import { Alert, Animated, Image, Platform, ScrollView, TextInput, View } from 'r
 import Svg, { Defs, Ellipse, RadialGradient, Stop } from 'react-native-svg';
 import { useApp } from '../state/store';
 import { useNav } from '../nav';
-import { Bubble, Button, Card, Chip, Chips, F, Field, Icon, Row, Screen, Seg, Squish, T, Toggle, useTheme, Press as Pressable } from '../ui/kit';
+import { Bubble, Button, Card, Chip, Chips, F, Field, displayFont, Icon, Row, Screen, Seg, Squish, T, Toggle, useTheme, Press as Pressable } from '../ui/kit';
 import { accountColor, accountEmoji, alpha, catColor } from '../lib/look';
-import { accountBalance, descriptionSuggestions, displayName, findDuplicate, isPending, splitNameAmount, live, nameSuggestions, peopleSuggestions } from '../lib/ledger';
+import { accountBalance, budgetStatus, descriptionSuggestions, displayName, findDuplicate, isPending, splitNameAmount, live, nameSuggestions, peopleSuggestions } from '../lib/ledger';
 import { fmtShort, today } from '../lib/dates';
 import { cleanAmount, fmt, parseAmount, round2 } from '../lib/money';
 import { describe, presetRule } from '../lib/repeats';
 import { savedRate } from '../lib/rates';
 import { pickPhoto } from '../lib/photos';
 import { defaultIn, homeGroups } from '../lib/plan';
+import { cleanItems, itemsTotal, lastShopItems, nearShops, recentShops } from '../lib/shop';
+import { hereNow } from '../lib/where';
+import { feel } from '../lib/feel';
+import { hoursFor } from '../lib/more26';
+import { ItemsEditor, RefundFor } from './Shop';
 
 const TYPES = [['expense', 'Out'], ['income', 'In'], ['transfer', 'Move'], ['people', 'People']];
 const PEOPLE_COLOR = '#B79CF0';
@@ -112,11 +117,19 @@ export default function AddRecord({ id, type: startType, prefill, upcoming: star
   const [hintAmount, setHintAmount] = useState('');
   // Repeats, split, description and receipt sit behind "More options". Open
   // when this record already uses one, or when you used them last time.
-  const [more, setMore] = useState(old ? !!(old.repeatId || old.description || (old.tags || []).length || ((data.photos || {})[old.id] || []).length) : !!data.addMore || !!repeatPreset);
+  const [more, setMore] = useState(old ? !!(old.repeatId || old.description || (old.tags || []).length || ((data.photos || {})[old.id] || []).length) : (data.addOpen === 'details' ? true : data.addOpen === 'quick' ? false : !!data.addMore) || !!repeatPreset || !!(init.items && init.items.length));
   // Receipt photos: the ones already saved, new ones, and ones to remove.
   const [photos, setPhotos] = useState(old ? (data.photos || {})[old.id] || [] : []);
   const savedPhotos = old ? (data.photos || {})[old.id] || [] : [];
   const [whoFocus, setWhoFocus] = useState(false);
+  // 2.6: items, the place, and a refund linked to a spend.
+  const toRows = (its) => (its || []).map((it) => ({ name: it.name || '', qty: String(it.qty || 1), price: it.price ? String(it.price) : '' }));
+  const [rows, setRows] = useState(toRows(init.items));
+  const [paid, setPaid] = useState(() => (init.items && init.items.length && Math.abs(itemsTotal(init.items) - (Number(init.amount) || 0)) > 0.004 ? String(init.amount) : null));
+  const [shop, setShop] = useState(init.shop || null);
+  const [shopGuess, setShopGuess] = useState(false);
+  const [itemsOpen, setItemsOpen] = useState(!!(init.items && init.items.length));
+  const [refundOf, setRefundOf] = useState(old ? old.refundOf || null : null);
   const [errors, setErrors] = useState({});
   const dirty = useRef(false);
   const touch = (fn) => (v) => { dirty.current = true; setErrors({}); fn(v); };
@@ -161,6 +174,42 @@ export default function AddRecord({ id, type: startType, prefill, upcoming: star
     }
   };
   const people = useMemo(() => (whoFocus ? peopleSuggestions(data, who).filter((p) => p.name !== who) : []), [whoFocus, who]);
+
+  // Items add up to the amount, unless you typed what you paid.
+  const itemList = cleanItems(rows.map((r) => ({ name: r.name, qty: parseAmount(r.qty) || 0, price: parseAmount(r.price) || 0 })));
+  const itemsSum = itemsTotal(itemList);
+  const paidNum = paid !== null && paid !== '' ? parseAmount(paid) : null;
+  useEffect(() => {
+    if (!itemList.length) return;
+    const v = paidNum !== null && paidNum > 0 ? paidNum : itemsSum;
+    if (v > 0 && Math.abs(v - (parseAmount(amount) || 0)) > 0.004) setAmount(String(round2(v)));
+  }, [itemsSum, paidNum]);
+  const discount = itemList.length && itemsSum > (amt || 0) ? round2(itemsSum - (amt || 0)) : 0;
+  // Guess the place: if you're near one of your places (and location is
+  // already allowed), it's filled in, and its usual category too.
+  const shops = useMemo(() => (type === 'expense' ? recentShops(data) : []), [type]);
+  useEffect(() => {
+    if (old || type !== 'expense' || shop || data.guessPlace === false || !shops.some((x) => Number.isFinite(x.lat))) return undefined;
+    let live2 = true;
+    hereNow().then((h) => {
+      if (!live2 || !h) return;
+      const n = nearShops(shops, h, 150)[0];
+      if (!n) return;
+      setShop({ name: n.name, lat: n.lat, lng: n.lng });
+      setShopGuess(true);
+      if (!categoryId && n.categoryId && data.categories[n.categoryId] && !data.categories[n.categoryId].deleted) setCategoryId(n.categoryId);
+    });
+    return () => { live2 = false; };
+  }, [type]);
+  const pickShop = () => nav.openSheet('shop', { value: shop, onPick: (s) => {
+    dirty.current = true;
+    setShopGuess(false);
+    if (!s) { setShop(null); return; }
+    setShop({ name: s.name, ...(Number.isFinite(s.lat) ? { lat: s.lat, lng: s.lng } : {}) });
+    if (!categoryId && s.categoryId && data.categories[s.categoryId] && !data.categories[s.categoryId].deleted) setCategoryId(s.categoryId);
+  } });
+  const isRefund = type === 'income' && categoryId === 'refunds';
+  const lastShop = useMemo(() => (type === 'expense' && shop && shop.name ? lastShopItems(data, shop.name, { not: old ? old.id : null }) : null), [type, shop && shop.name]);
 
   const share = split ? (splitHow === 'equal' ? round2((amt || 0) / 2) : parseAmount(splitShare) || 0) : 0;
 
@@ -228,6 +277,10 @@ export default function AddRecord({ id, type: startType, prefill, upcoming: star
       who: isDebt ? who.trim() : '', dueDate: isDebt ? dueDate : null, description: description.trim(),
       rateManual: foreign && !!rateText, rate: foreign ? rate || null : 1,
       upcoming: isMoney ? willWait : undefined,
+      items: type === 'expense' && itemList.length ? itemList : undefined,
+      shop: type === 'expense' && shop && shop.name ? shop : undefined,
+      refundOf: isRefund && refundOf ? refundOf : undefined,
+      refundCat: isRefund && refundOf && data.records[refundOf] ? data.records[refundOf].categoryId : undefined,
       tags: tags.split(/[\s,]+/).map((t) => t.replace(/^#/, '').trim().toLowerCase()).filter(Boolean),
     };
     const dup = !old && (type === 'expense' || type === 'income') ? findDuplicate(data, draft) : null;
@@ -241,16 +294,27 @@ export default function AddRecord({ id, type: startType, prefill, upcoming: star
       return;
     }
     const savedId = app.saveRecord(draft, { repeat: rule(), split: split ? { who: splitWho.trim(), share } : undefined });
-    if (!old) app.update({ addMore: !!(preset !== 'never' || split || description.trim() || photos.length) });
+    if (!old) app.update({ addMore: !!(preset !== 'never' || split || description.trim() || photos.length || itemList.length) });
     if (savedId) {
       photos.filter((u) => !savedPhotos.includes(u)).forEach((u) => app.addPhoto(savedId, u));
       savedPhotos.filter((u) => !photos.includes(u)).forEach((u) => app.removePhoto(savedId, u));
     }
-    app.showToast(willWait ? `In Upcoming. Not counted until it's paid.` : old ? 'Saved' : type === 'expense' && split ? `Saved. ${splitWho.trim()} owes you ${app.money(share)}` : again ? 'Saved. Next one' : 'Saved');
+    // The Saved bar says what's left in that budget, when there is one.
+    let leftNote = '';
+    const bud = type === 'expense' && !willWait && categoryId && data.budgets && data.budgets[categoryId] && !data.budgets[categoryId].deleted ? data.budgets[categoryId] : null;
+    if (bud && !old) {
+      const st = budgetStatus(data, bud, { flows: app.flows });
+      if (date >= st.from && date <= st.to && st.limit > 0) {
+        const left = round2(st.left - (amtUse - (split ? share : 0)) * (foreign ? rate || 1 : 1));
+        leftNote = left >= 0 ? ` · ${app.money(left)} left in ${cat ? cat.name : 'the budget'}` : ` · ${cat ? cat.name : 'Budget'} over by ${app.money(-left)}`;
+      }
+    }
+    feel.firm();
+    app.showToast(willWait ? `In Upcoming. Not counted until it's paid.` : old ? 'Saved' : isRefund && refundOf && data.records[refundOf] ? `Saved. Comes off ${((data.categories[data.records[refundOf].categoryId] || {}).name) || 'that spend'}` : type === 'expense' && split ? `Saved. ${splitWho.trim()} owes you ${app.money(share)}` : (again ? 'Saved. Next one' : 'Saved') + leftNote);
     if (again && !old) {
       // Save + next: clear the form, keep the type, account and date.
       dirty.current = false;
-      setAmount(''); setName(''); setCategoryId(null); setDescription(''); setWho(''); setSplit(false); setPhotos([]); setTags(''); setHintAmount('');
+      setAmount(''); setName(''); setCategoryId(null); setDescription(''); setWho(''); setSplit(false); setPhotos([]); setTags(''); setHintAmount(''); setRows([]); setPaid(null); setItemsOpen(false); setRefundOf(null); setShop(null); setShopGuess(false);
       setTimeout(() => amountRef.current && amountRef.current.focus(), 50);
       return;
     }
@@ -274,6 +338,13 @@ export default function AddRecord({ id, type: startType, prefill, upcoming: star
     shake.setValue(0);
     Animated.sequence([-8, 8, -5, 0].map((v) => Animated.timing(shake, { toValue: v, duration: 60, useNativeDriver: Platform.OS !== 'web' }))).start();
   }, [errors.amount]);
+  // Your most used categories, one tap away.
+  const topCats = useMemo(() => {
+    const n = {};
+    live(data.records).forEach((r) => { if (r.categoryId && r.type === type) n[r.categoryId] = (n[r.categoryId] || 0) + 1; });
+    return live(data.categories).filter((c) => c.kind === catKind && c.id !== 'untracked' && c.id !== 'untracked-in')
+      .sort((a, b) => (n[b.id] || 0) - (n[a.id] || 0) || (a.order || 0) - (b.order || 0)).slice(0, 8);
+  }, [type]);
   // Your usual places, one tap away before you type a name.
   const usual = useMemo(() => (type === 'transfer' || isDebt || name ? [] : nameSuggestions(data, '', type).slice(0, 3)), [type, name]);
   // Where it's paid from: one button per group (all your banks share one),
@@ -340,7 +411,7 @@ export default function AddRecord({ id, type: startType, prefill, upcoming: star
             placeholderTextColor={th.faint2}
             selectionColor={kindColor}
             accessibilityLabel="Amount"
-            style={{ fontFamily: F.serif, fontSize: 54, color: th.ink, textAlign: 'center', minWidth: 160, paddingVertical: 2, outlineStyle: 'none' }}
+            style={{ fontFamily: displayFont(th), fontSize: 54, color: th.ink, textAlign: 'center', minWidth: 160, paddingVertical: 2, outlineStyle: 'none' }}
           />
         </Animated.View>
         <Pressable onPress={() => nav.openSheet('currency', { onPick: (c) => { dirty.current = true; setCurrency(c); setRateText(''); } })} accessibilityRole="button" accessibilityLabel={`Currency ${currency}`} hitSlop={8} style={{ minHeight: 26, paddingHorizontal: 10, borderRadius: 999, justifyContent: 'center' }}>
@@ -351,6 +422,8 @@ export default function AddRecord({ id, type: startType, prefill, upcoming: star
             <T size={13} weight="medium" color={th.accent}>Use {offer.amount} · {offer.why}</T>
           </Pressable>
         ) : null}
+        {type === 'expense' && amt > 0 && hoursFor(data, amt * (foreign ? rate || 1 : 1)) ? <T size={12.5} color={th.faint} style={{ marginTop: 2 }}>{hoursFor(data, amt * (foreign ? rate || 1 : 1))}</T> : null}
+        {discount > 0 ? <T size={12.5} color={th.faint} style={{ marginTop: 2 }}><T size={12.5} color={th.faint} style={{ textDecorationLine: 'line-through' }}>{fmt(itemsSum, { decimals: 2 })}</T>  <T size={12.5} color={th.in}>{fmt(discount, { decimals: 2 })} discount</T></T> : null}
         {errors.amount ? <T size={13} color={th.danger} style={{ marginTop: 6 }}>{errors.amount}</T> : null}
         {foreign ? (
           <Pressable onPress={() => nav.openSheet('rate2', { currency, home, amount: amt, date: isDebt ? today() : date, dateLabel: fmtShort(isDebt ? today() : date), value: rateText || '', onPick: (v) => { dirty.current = true; setRateText(v); } })} accessibilityRole="button" style={{ marginTop: 6 }}>
@@ -393,6 +466,17 @@ export default function AddRecord({ id, type: startType, prefill, upcoming: star
         </View>
       ) : null}
 
+      {!isDebt && type !== 'transfer' && !categoryId && topCats.length ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 6, paddingHorizontal: 2 }}>
+          {topCats.map((c) => (
+            <Squish key={c.id} onPress={() => { dirty.current = true; setErrors({}); setCategoryId(c.id); }} accessibilityLabel={`Category ${c.name}`} style={{ height: 34, paddingLeft: 4, paddingRight: 11, borderRadius: 12, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: th.soft }}>
+              <Bubble emoji={c.emoji} color={catColor(c)} size={26} />
+              <T size={13} weight="medium" color={th.muted}>{c.name}</T>
+            </Squish>
+          ))}
+        </ScrollView>
+      ) : null}
+
       {type !== 'transfer' ? (
         <View>
           <Field value={name} onChangeText={(v) => { dirty.current = true; setErrors({}); setHintAmount(''); setName(v); }} onFocus={() => setNameFocus(true)} onBlur={() => setTimeout(() => setNameFocus(false), 150)} placeholder={type === 'income' ? 'Name, like Salary' : type === 'iowe' ? 'Name, optional, like Rent help' : type === 'owed' ? 'Name, optional, like Dinner' : 'Name, like Countdown'} autoCapitalize="sentences" accessibilityLabel="Name" />
@@ -427,6 +511,12 @@ export default function AddRecord({ id, type: startType, prefill, upcoming: star
             <Icon name="calendar" size={15} color={willWait ? th.warn : th.muted} />
             <T size={14} weight="medium" color={willWait ? th.warn : th.ink}>{datePill}</T>
           </Squish>
+          {type === 'expense' ? (
+            <Squish onPress={pickShop} accessibilityLabel={shop ? `Place ${shop.name}` : 'Pick a place'} style={[pill, shopGuess ? { borderWidth: 1, borderColor: th.lineStrong } : null]}>
+              <Icon name="map-pin" size={15} color={shop ? th.ink : th.muted} />
+              <T size={14} weight="medium" color={shop ? th.ink : th.muted} numberOfLines={1} style={{ maxWidth: 170 }}>{shop ? shop.name : 'Place'}</T>
+            </Squish>
+          ) : null}
           {!future ? (
             <Squish onPress={() => { dirty.current = true; setNotPaid(!notPaid); }} accessibilityRole="switch" accessibilityLabel="Not paid yet" style={[pill, notPaid ? { backgroundColor: th.warnSoft, borderWidth: 1, borderColor: th.warnBorder } : null]}>
               <T size={13.5} weight="medium" color={notPaid ? th.warn : th.muted}>{notPaid ? '✓ ' : ''}{type === 'income' ? 'Not arrived yet' : type === 'transfer' ? 'Not moved yet' : 'Not paid yet'}</T>
@@ -469,17 +559,31 @@ export default function AddRecord({ id, type: startType, prefill, upcoming: star
           <Row first label={`Arrives as (${toAcc.currency})`} right={<TextInput value={toAmount} onChangeText={touch(setToAmount)} keyboardType="decimal-pad" placeholder={arrivesGuess ? `≈ ${fmt(arrivesGuess, { decimals: 0 })}` : 'Amount'} placeholderTextColor={th.faint2} accessibilityLabel="Amount that arrives" style={{ fontFamily: F.regular, fontSize: 15, color: th.ink, minWidth: 110, textAlign: 'right' }} />} />
         </Card>
       ) : null}
+      {shopGuess && shop ? <T size={12} color={th.faint} center>Place: you're near {shop.name}. Tap it to change.</T> : null}
+      {isRefund && !old ? <RefundFor amount={amt} accountId={accountId} value={refundOf} onPick={(v) => { dirty.current = true; setRefundOf(v); }} /> : null}
       {willWait ? <T size={13} color={th.warn} center>Upcoming: not in your balance yet. {future ? `On ${fmtShort(date, { weekday: true })} Home asks` : 'Home asks'} “{type === 'income' ? 'Did it arrive?' : 'Did you pay it?'}”</T> : null}
       {errors.account || errors.category || errors.who ? <T size={13} color={th.danger} center>{errors.account || errors.category || errors.who}</T> : null}
 
 
       <Card pad={0} style={{ paddingHorizontal: 16 }}>
         <Pressable onPress={() => setMore(!more)} accessibilityRole="button" accessibilityState={{ expanded: more }} style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <T size={14} weight="medium" color={th.muted} numberOfLines={1} style={{ flex: 1 }}>{tags.trim() ? tags.trim() : 'No tags'} · {preset === 'never' ? 'no repeat' : repeatLabel.toLowerCase()}{description ? ' · note' : ''}{type === 'expense' && !old ? ' · split' : ''}</T>
+          <T size={14} weight="medium" color={more ? th.muted : th.link || th.accent} numberOfLines={1} style={{ flex: 1 }}>{more ? 'Details' : '+ Details'}<T size={13} color={th.faint}>{'  '}{[itemList.length ? `${itemList.length} ${itemList.length === 1 ? 'item' : 'items'}` : type === 'expense' ? 'items' : null, tags.trim() || null, preset === 'never' ? null : repeatLabel.toLowerCase(), description ? 'note' : null, photos.length ? 'receipt' : null, type === 'expense' && !old ? 'split' : null].filter(Boolean).join(' · ')}</T></T>
           <Icon name={more ? 'chevron-up' : 'chevron-down'} size={18} color={th.faint} />
         </Pressable>
         {more ? (
           <>
+        {type === 'expense' ? (
+          itemsOpen || rows.length ? (
+            <View style={{ paddingVertical: 10, borderTopWidth: 1, borderTopColor: th.line }}>
+              <ItemsEditor rows={rows} paid={paid} shopName={shop ? shop.name : ''} notId={old ? old.id : null} onChange={(v) => { dirty.current = true; setRows(v.rows); setPaid(v.paid); if (!v.rows.length) setPaid(null); }} />
+            </View>
+          ) : (
+            <>
+              <Row label="🧾 Items" sub="Item, quantity, price. The total adds itself up." onPress={() => { setItemsOpen(true); setRows([{ name: '', qty: '1', price: '' }]); }} />
+              {lastShop ? <Row label={`Same as last time? (${lastShop.items.length} ${lastShop.items.length === 1 ? 'item' : 'items'})`} sub={`From ${shop.name}, ${fmtShort(lastShop.date, { weekday: true })}. Fix the quantities after.`} onPress={() => { dirty.current = true; setItemsOpen(true); setPaid(null); setRows(toRows(lastShop.items)); }} /> : null}
+            </>
+          )
+        ) : null}
         <Row label="Repeats" value={repeatLabel} onPress={() => setRepeatOpen(!repeatOpen)} right={null} chevron={false} />
         {repeatOpen ? (
           <Chips style={{ paddingBottom: 14 }}>

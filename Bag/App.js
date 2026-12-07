@@ -23,6 +23,7 @@ import ReportsScreen from './src/screens/Reports';
 import Sheets from './src/screens/Sheets';
 import Onboarding from './src/screens/Onboarding';
 import LockScreen from './src/screens/Lock';
+import { Intro } from './src/ui/intro';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -51,6 +52,9 @@ const STACK_SCREENS = {
   paydays: () => require('./src/screens/Paydays').default,
   savings: () => require('./src/screens/Savings').default,
   whatsnew: () => require('./src/screens/WhatsNew').default,
+  split: () => require('./src/screens/Split').default,
+  subs: () => require('./src/screens/Extras26').SubscriptionsScreen,
+  bankimport: () => require('./src/screens/Extras26').BankImportScreen,
 };
 
 // Add slides up from the bottom like a sheet; everything else slides in
@@ -75,6 +79,8 @@ function StackLayer({ entry, closing, onClosed }) {
 
 function Shell() {
   const app = useApp();
+  // 2.6: the opening, once per start, unless Reduce motion is on.
+  const [intro, setIntro] = useState(() => !!(app.data.onboarded && !app.data.reduceMotion && !app.locked));
   const th = app.theme;
   const [tab, setTabState] = useState('Home');
   const [tabParams, setTabParams] = useState({});
@@ -239,7 +245,7 @@ function Shell() {
     } : { opacity: tab === id ? 1 : 0, transform: [{ translateX: tab === id ? 0 : W * 2 }] };
     return (
       <Animated.View key={id} pointerEvents={tab === id ? 'auto' : 'none'} style={[StyleSheet.absoluteFill, { backfaceVisibility: 'hidden' }, style]}>
-        <ShownCtx.Provider value={tab === id && !topOpen ? shownN[id] || 1 : 0}>
+        <ShownCtx.Provider value={tab === id && !topOpen && !intro ? shownN[id] || 1 : 0}>
           <Tab {...(tab === id ? tabParams : {})} active={tab === id} />
         </ShownCtx.Provider>
       </Animated.View>
@@ -262,6 +268,7 @@ function Shell() {
         )}
         <Sheets sheet={sheet} onClose={closeSheet} />
         <Toast toast={app.toast} onHide={() => app.setToast(null)} />
+        {intro && app.data.onboarded ? <Intro onDone={() => setIntro(false)} /> : null}
         {app.locked ? <LockScreen /> : null}
       </View>
     </NavCtx.Provider>
@@ -276,7 +283,16 @@ function Ready() {
 }
 
 export default function App() {
-  const [loaded, error] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, Fraunces_400Regular, Fraunces_600SemiBold });
+  const [loaded, error] = useFonts({
+    Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, Fraunces_400Regular, Fraunces_600SemiBold,
+    // 2.6: the other fonts you can pick for titles and numbers (Settings › Look).
+    BricolageGrotesque_500Medium: require('@expo-google-fonts/bricolage-grotesque/500Medium/BricolageGrotesque_500Medium.ttf'),
+    BricolageGrotesque_700Bold: require('@expo-google-fonts/bricolage-grotesque/700Bold/BricolageGrotesque_700Bold.ttf'),
+    Unbounded_500Medium: require('@expo-google-fonts/unbounded/500Medium/Unbounded_500Medium.ttf'),
+    Unbounded_600SemiBold: require('@expo-google-fonts/unbounded/600SemiBold/Unbounded_600SemiBold.ttf'),
+    Syne_600SemiBold: require('@expo-google-fonts/syne/600SemiBold/Syne_600SemiBold.ttf'),
+    Syne_700Bold: require('@expo-google-fonts/syne/700Bold/Syne_700Bold.ttf'),
+  });
   if (!loaded && !error) return null;
   return (
     <SafeAreaProvider>

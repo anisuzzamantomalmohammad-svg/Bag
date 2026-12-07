@@ -57,16 +57,43 @@ const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const mix = (a, b, t) => { const x = hex(a); const y = hex(b); return `#${x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, '0')).join('')}`; };
 const rgba = (h, o) => { const [r, g, b] = hex(h); return `rgba(${r},${g},${b},${o})`; };
 
+// The 2.6 colours. Each set has its ground (bg, bg2), text, money colours and
+// four soft lights (orbs) that drift behind the glass cards. "calm" sets are
+// for night: the lights stay dim and still. Older sets stay so a saved choice
+// still works, but only the 2.6 ones are offered in Settings.
 export const PALETTES = {
-  teal: { name: 'Deep teal', dark: true, bg: '#0C2229', bg2: '#10303A', ink: '#EEF1E8', gold: '#E3B65C', in: '#4CC3A0', out: '#F0857E', blue: '#7FC8D8', purple: '#B9A4F2', link: '#9FD3DE' },
+  glass: { name: 'Blue glass', dark: true, bg: '#040A1A', bg2: '#081530', ink: '#DCE4F5', gold: '#E8C278', in: '#5CCFAA', out: '#EE8796', blue: '#86A9EE', purple: '#9C8CF0', link: '#9EC2F7', orbs: ['#2F7BFF', '#22C6E8', '#FF9A7A', '#7C6CFF'], plus: ['#3E7BF0', '#5B5FE0'] },
+  navy: { name: 'Navy', dark: true, calm: true, bg: '#01040C', bg2: '#050C1E', ink: '#DDE6F7', gold: '#D9BC7A', in: '#6CC6A6', out: '#E3868F', blue: '#7FA6EC', purple: '#9C9CF2', link: '#9DB8EE', orbs: ['#1E3A8A', '#1E5A8A', '#2A2F6E', '#173060'], plus: ['#244C9E', '#2A3A86'] },
+  midnight: { name: 'Midnight', dark: true, calm: true, bg: '#030312', bg2: '#080822', ink: '#E2E2F6', gold: '#D8BD80', in: '#72C8AE', out: '#E58A9E', blue: '#9C9CF2', purple: '#B39CF0', link: '#B0B0F6', orbs: ['#2B2F8F', '#4A2E8A', '#1F4D8C', '#2A2470'], plus: ['#3A3AA0', '#4B2E8E'] },
+  steel: { name: 'Steel', dark: true, calm: true, bg: '#05080C', bg2: '#0B1117', ink: '#DCE3EA', gold: '#D2B983', in: '#79C2A6', out: '#DE8E8E', blue: '#93B2CF', purple: '#A9A9D6', link: '#A8C2DA', orbs: ['#2E4A66', '#3D5872', '#25384D', '#34495E'], plus: ['#34526E', '#2B4058'] },
+  ice: { name: 'Ice', dark: true, calm: true, bg: '#04070B', bg2: '#0A1119', ink: '#E4EEF8', gold: '#E0C68A', in: '#7DD3B6', out: '#EC97A0', blue: '#A8CBF2', purple: '#B6B0F2', link: '#B9D6F6', orbs: ['#3A6A9A', '#5A8AB8', '#2C4B70', '#466E96'], plus: ['#3C6EA6', '#4B5FA8'] },
+  deepTeal: { name: 'Deep teal', dark: true, calm: true, bg: '#010708', bg2: '#061416', ink: '#D8ECEC', gold: '#D6BC7C', in: '#62CDA8', out: '#E08A8A', blue: '#7DC2D6', purple: '#A9A4E6', link: '#94D0DE', orbs: ['#0E5A63', '#1B4F78', '#0F3F4A', '#14505A'], plus: ['#11606A', '#1A4A70'] },
+  aurora: { name: 'Aurora', dark: true, bg: '#0A0C16', bg2: '#10132A', ink: '#F1F2F7', gold: '#F2C977', in: '#6EDDB3', out: '#F59199', blue: '#9DB4F7', purple: '#B49CF2', link: '#A9C6F7', orbs: ['#34C99A', '#7F62E8', '#EC8F5E', '#3A8DFF'], plus: ['#3E7BF0', '#7F62E8'] },
+  sunset: { name: 'Sunset', dark: true, bg: '#120A12', bg2: '#1E101C', ink: '#F4EEF0', gold: '#F2C977', in: '#6EDDB3', out: '#F59199', blue: '#9DB4F7', purple: '#C9A0EE', link: '#F2B8C6', orbs: ['#EC6A86', '#F2AE55', '#A45FE0', '#FF7A59'], plus: ['#D85C78', '#C98A3E'] },
+  warmNight: { name: 'Warm night', dark: true, calm: true, bg: '#000000', bg2: '#0A0806', ink: '#E6E1D8', gold: '#D9B677', in: '#7FC4A8', out: '#E08C8C', blue: '#9DAFD6', purple: '#B4A4C8', link: '#D8C8A8', orbs: ['#3A4A7A', '#5A4A6E', '#7A5A48', '#3E3F66'], plus: ['#5A4A3A', '#3E3550'] },
+  sky: { name: 'Sky', dark: false, bg: '#EAF0FB', bg2: '#DCE6F7', ink: '#12203F', gold: '#A87812', in: '#16936B', out: '#C94358', blue: '#2F5FD0', purple: '#6D4FC0', link: '#2F5FD0', orbs: ['#9CC4FF', '#A6EAF5', '#FFD3C2', '#C9C2FF'], plus: ['#3E7BF0', '#5B5FE0'] },
+  sand: { name: 'Sand', dark: false, bg: '#F3EFE8', bg2: '#E9E2D6', ink: '#2A2218', gold: '#9A6B12', in: '#1E8A5E', out: '#C0392B', blue: '#2D6E8E', purple: '#6D4FC0', link: '#8A5A20', orbs: ['#E8CFA8', '#C9D8C0', '#F2C1A0', '#D9C7E8'], plus: ['#B98A4E', '#9A6B3E'] },
+  mint: { name: 'Mint', dark: false, bg: '#EFF3F1', bg2: '#E1EAE5', ink: '#14281F', gold: '#8E6A12', in: '#16936B', out: '#C0392B', blue: '#2F6FB0', purple: '#5E58B8', link: '#1F7A5A', orbs: ['#A8DCC8', '#BFD3F0', '#D8EBC2', '#B5E3E8'], plus: ['#2F9A78', '#3A7AC0'] },
+  lilac: { name: 'Lilac', dark: false, bg: '#F4EEF6', bg2: '#EAE0EE', ink: '#25182E', gold: '#9A6B12', in: '#1E8A5E', out: '#C0392B', blue: '#4A5FC0', purple: '#7A4FC0', link: '#7A4FC0', orbs: ['#D5C2EE', '#F2C9D2', '#C7D3F5', '#E8C9EE'], plus: ['#8A6AD0', '#C47098'] },
+  // Before 2.6
+  teal: { name: 'Deep teal (2.5)', dark: true, bg: '#0C2229', bg2: '#10303A', ink: '#EEF1E8', gold: '#E3B65C', in: '#4CC3A0', out: '#F0857E', blue: '#7FC8D8', purple: '#B9A4F2', link: '#9FD3DE' },
   lapis: { name: 'Lapis', dark: true, bg: '#0E1A3A', bg2: '#13224A', ink: '#EEE6D3', gold: '#E3B65C', in: '#43C793', out: '#F2766F', blue: '#86B8F0', purple: '#B9A4F2', link: '#A9C4EE' },
   charcoal: { name: 'Charcoal', dark: true, bg: '#151618', bg2: '#1C1D20', ink: '#ECE7DD', gold: '#E0B860', in: '#4BBF8A', out: '#F2766F', blue: '#8FC3D6', purple: '#B9A4F2', link: '#C9D3DF' },
   slate: { name: 'Slate', dark: true, base: true },
   paper: { name: 'Paper', dark: false, bg: '#F6F4EF', bg2: '#ECE8DF', ink: '#222222', gold: '#A6761C', in: '#1E8A5E', out: '#C0392B', blue: '#2D6E8E', purple: '#6D4FC0', link: '#2D5E8E' },
   slateLight: { name: 'Slate', dark: false, base: true },
 };
-export const DARK_SETS = ['teal', 'lapis', 'charcoal', 'slate'];
-export const LIGHT_SETS = ['slateLight', 'paper'];
+export const DARK_SETS = ['glass', 'navy', 'midnight', 'steel', 'ice', 'deepTeal', 'aurora', 'sunset', 'warmNight'];
+export const LIGHT_SETS = ['sky', 'sand', 'mint', 'lilac'];
+// A set saved before 2.6 moves to the nearest new one.
+export const OLD_SET = { teal: 'deepTeal', lapis: 'navy', charcoal: 'steel', slate: 'glass', paper: 'sand', slateLight: 'sky' };
+export const setFor = (id, dark) => {
+  const nid = PALETTES[id] && (PALETTES[id].orbs ? id : OLD_SET[id]);
+  const ok = nid && PALETTES[nid] && !!PALETTES[nid].dark === !!dark;
+  return ok ? nid : dark ? 'glass' : 'sky';
+};
+// Swatch for Settings: the ground with its two main lights.
+export const swatchOf = (id) => { const p = PALETTES[id]; return p ? [p.bg, (p.orbs || [p.blue])[0], (p.orbs || [p.gold])[1] || p.gold] : ['#000', '#888', '#AAA']; };
 
 function fromSet(p) {
   const d = p.dark;
@@ -85,12 +112,18 @@ function fromSet(p) {
     gold: p.gold, goldSoft: mix(p.bg, p.gold, 0.14), lineA: p.blue, lineB: p.blue, area: p.blue, lineP: p.purple, lineIn: p.blue, glowA: p.blue, glowB: p.purple, dot: p.ink, dotRing: p.bg,
     roseA: mix(p.bg, p.out, 0.1), roseB: mix(p.bg, p.ink, 0.03), roseBorder: mix(p.bg, p.out, 0.25), plusA: p.ink, plusB: mix(p.ink, p.bg, 0.25), plusInk: p.bg,
     pinBg: mix(p.bg, p.gold, 0.16), barA: mix(p.bg, p.ink, 0.16), barB: mix(p.bg, p.ink, 0.09), barOnA: p.ink, barOnB: mix(p.ink, p.bg, 0.3),
-    money: { in: p.in, out: p.out }, link: p.link,
+    money: { in: p.in, out: p.out }, link: p.link, cardSolid: card,
+    // Glass: see-through cards over the lights, with a brighter top edge.
+    orbs: p.orbs || [p.blue, p.purple, p.gold, p.in], calm: !!p.calm,
+    glass: d ? rgba(mix(p.bg, p.ink, 0.6), p.calm ? 0.05 : 0.065) : 'rgba(255,255,255,0.6)',
+    glassEdge: d ? rgba(p.ink, p.calm ? 0.09 : 0.13) : 'rgba(255,255,255,0.95)',
+    glassHi: d ? rgba(p.ink, p.calm ? 0.16 : 0.24) : '#FFFFFF',
+    plusGrad: p.plus || [p.ink, mix(p.ink, p.bg, 0.25)],
   };
 }
 
-export function resolveTheme({ mode = 'light', accent = 'slate', money = 'greenRed', textSize = 1, darkSet = 'teal', lightSet = 'slateLight' } = {}) {
-  const set = PALETTES[mode === 'dark' ? (PALETTES[darkSet] && PALETTES[darkSet].dark ? darkSet : 'teal') : (PALETTES[lightSet] && !PALETTES[lightSet].dark ? lightSet : 'slateLight')];
+export function resolveTheme({ mode = 'light', accent = 'slate', money = 'greenRed', textSize = 1, darkSet = 'glass', lightSet = 'sky' } = {}) {
+  const set = PALETTES[mode === 'dark' ? setFor(darkSet, true) : setFor(lightSet, false)];
   if (!set.base) {
     const t = fromSet(set);
     const dark = set.dark;
@@ -107,6 +140,7 @@ export function resolveTheme({ mode = 'light', accent = 'slate', money = 'greenR
       arch: t.ink, archInk: set.bg, archSub: mix(set.ink, set.bg, 0.3),
       planned: ownAccent ? mix(set.bg, set.ink, 0.22) : dark ? p[1] : p[0],
       in: m.in, out: m.out, textScale: textSize,
+      ...(set.orbs ? { cardSolid: dark ? mix(set.bg, set.ink, 0.08) : '#FFFFFF', card: t.glass, cardBorder: t.glassEdge, plusA: t.plusGrad[0], plusB: t.plusGrad[1], plusInk: '#FFFFFF', tabBg: dark ? rgba(set.bg, 0.72) : 'rgba(255,255,255,0.78)', chipOn: dark ? rgba(set.blue, 0.28) : set.ink, chipOnInk: dark ? set.ink : set.bg, segOn: dark ? rgba(set.blue, 0.24) : '#FFFFFF' } : {}),
     };
   }
   return resolveBase({ mode, accent, money, textSize });

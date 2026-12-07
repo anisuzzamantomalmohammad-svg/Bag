@@ -4,19 +4,22 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { AppState, Platform, useColorScheme } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DEFAULT_CATEGORIES, HOME_CARDS, JARS } from '../data/defaults';
-import { setFeel } from '../lib/feel';
+import { feel, setFeel } from '../lib/feel';
 import { lookById, pickLook } from '../ui/looks';
 import { accountKind, catColor } from '../lib/look';
 import { currencyDecimals } from '../data/currencies';
 import { resolveTheme } from '../theme/palettes';
+import { lookMode, pickColour } from '../lib/look26';
 import { newId, repeatRecordId } from '../lib/ids';
 import { addDays, daysBetween, today as todayYmd } from '../lib/dates';
 import { fmt, fmtMoney, round2 } from '../lib/money';
-import { allFlows, defaultKind, leftOf, unpayAutoCounted, upgradeRecords } from '../lib/ledger';
+import { allFlows, defaultKind, leftOf, live, unpayAutoCounted, upgradeRecords } from '../lib/ledger';
 import { materialise } from '../lib/repeats';
 import { ensureRates, latestRate, loadRates, savedRate } from '../lib/rates';
 import { mergeSync, purgeTombstones, stampChanges, syncPayload, COLLECTIONS, WHOLE_FIELDS } from '../lib/sync';
-import { scheduleAll } from '../lib/reminders';
+import { notifyNow, scheduleAll } from '../lib/reminders';
+import { splitOver } from '../lib/split';
+import { goalOf } from '../lib/plan';
 import * as G from '../lib/google';
 import { setHidden, unlock as unlockAuth } from '../lib/lock';
 import { PERSIST_KEY } from '../lib/background';
@@ -93,9 +96,27 @@ export const DEFAULTS = {
   nextUpDays: 7, // Home › Next up looks this many days ahead
   lowWarn: { on: true, days: 3 }, // tell me before a balance goes below 0
   evening: { on: true, time: '21:00' }, // "log today?" on days with nothing added
-  darkSet: 'teal', // dark colours: teal, lapis, charcoal, slate
-  lightSet: 'slateLight', // light colours: slateLight, paper
+  darkSet: 'glass', // dark colours (2.6): glass, navy, midnight, steel, ice, deepTeal, aurora, sunset, warmNight
+  lightSet: 'sky', // light colours (2.6): sky, sand, mint, lilac
+  // 2.6, this phone only
+  colourPick: 'keep', // keep | day | open: keep one colour, or a new one each day or each time Bag opens
+  darkPick: ['glass', 'navy', 'midnight', 'steel', 'ice', 'deepTeal'], // the dark colours in the mix
+  lightPick: ['sky', 'mint'],
+  colourDay: null,
+  font: 'fraunces', // titles and numbers: fraunces | bricolage | unbounded | syne | inter
+  upgraded26: false,
   everyday: 'all', // the calendar's everyday spending: 'all' (whole history) or 'lastMonth'
+  // 2.6, synced
+  split: { needs: 75, wants: 10, savings: 15 }, // your split of pay, in %
+  payCats: ['salary'], // income categories that count as pay for the split
+  hours: { on: false, rate: '', job: '', over: 50 }, // cost in hours of work
+  subsAsked: {}, // repeat id -> day "still using it?" was last answered
+  billUpSeen: {}, // record id -> true once "bill went up" is answered
+  payPlanDone: {}, // pay record id -> true once the payday plan is closed
+  // 2.6, this phone
+  addOpen: 'remember', // Add: 'quick' | 'details' | 'remember'
+  guessPlace: true,
+  startedAt: null,
 };
 
 function initialData() {
@@ -122,6 +143,9 @@ function withDefaults(saved) {
     margin: { ...DEFAULTS.margin, ...(saved.margin || {}) },
     paydays: { ...DEFAULTS.paydays, ...(saved.paydays || {}) },
     looks: { ...DEFAULTS.looks, ...(saved.looks || {}) },
+    // 2.6 starts everyone on Blue glass (dark) and Sky (light).
+    ...(saved.upgraded26 ? {} : { darkSet: 'glass', lightSet: 'sky', upgraded26: true }),
+    ...(saved.startedAt ? {} : { startedAt: Date.now() }),
   };
 }
 
@@ -861,6 +885,11 @@ export function AppProvider({ children }) {
         if (d.google && G.driveBackupDue(d)) backupNow();
       }
       if (s === 'active') {
+        if (bgAt.current && now() - bgAt.current > 60000 && d.colourPick && d.colourPick !== 'keep') {
+          const dk = pickColour(d.colourPick, d.darkPick, d.darkSet, d.colourDay, todayYmd());
+          const lt = pickColour(d.colourPick, d.lightPick, d.lightSet, d.colourDay, todayYmd());
+          if (dk.id !== d.darkSet || lt.id !== d.lightSet || dk.day !== d.colourDay) setData((cur) => ({ ...cur, darkSet: dk.id, lightSet: lt.id, colourDay: dk.day }));
+        }
         if (bgAt.current && now() - bgAt.current > 60000 && d.looks && d.looks.mode === 'each' && (d.looks.pick || []).length > 1) {
           const lk = pickLook(d.looks, d.lookNow, d.lookDay, todayYmd());
           setData((cur) => ({ ...cur, lookNow: lk.id, lookDay: lk.day }));
@@ -890,9 +919,56 @@ export function AppProvider({ children }) {
     return () => clearTimeout(h);
   }, [data && data.records, data && data.repeats, data && data.reminders, data && data.onboarded, data && data.paydays, data && data.paydayDone, data && data.budgets, data && data.lowWarn, data && data.evening, data && data.goals, data && data.everyday, data && data.margin, data && data.accounts]);
 
+  // Your split: once a week per part, a heads-up when Wants (or Needs) goes
+  // over its share of this week's pay.
+  useEffect(() => {
+    if (!data || !data.onboarded || Platform.OS === 'web' || (data.reminders || {}).nudges === false) return;
+    const h = setTimeout(() => {
+      const d = dataRef.current;
+      const o = splitOver(d);
+      if (!o) return;
+      const key = `${o.week}|${o.key}`;
+      if (d.splitNudged === key || (d.splitNudged || '').startsWith(`${o.week}|`)) return;
+      setData((cur) => ({ ...cur, splitNudged: key }));
+      notifyNow(`Bag · ${o.name}`, `${fmt(o.spent, { decimals: 0 })} of your ${fmt(o.target, { decimals: 0 })} this week. Over by ${fmt(o.spent - o.target, { decimals: 0 })}.`, { type: 'plan' });
+    }, 2500);
+    return () => clearTimeout(h);
+  }, [data && data.records]);
+
+  // A goal is hit: a double tick and a note, once per goal.
+  useEffect(() => {
+    if (!data || !data.onboarded) return undefined;
+    const h = setTimeout(() => {
+      const d = dataRef.current;
+      const hit = { ...(d.goalsHit || {}) };
+      let news = null;
+      live(d.goals || {}).forEach((g) => {
+        const jar = d.accounts[g.accountId];
+        if (!jar || jar.deleted || hit[g.id]) return;
+        const st = goalOf(d, jar, { homePerUnit });
+        if (st && st.done) { hit[g.id] = todayYmd(); news = g.name || jar.name; }
+      });
+      const first = d.goalsHit === undefined; // goals already met before 2.6: no fuss
+      if (!news && !first) return;
+      setData((cur) => ({ ...cur, goalsHit: hit }));
+      if (first || !news) return;
+      feel.double();
+      showToast(`🎉 ${news}: goal reached`);
+    }, 1200);
+    return () => clearTimeout(h);
+  }, [data && data.records, data && data.goals]);
+
   /* ------------------------------ Derived ------------------------------ */
-  const mode = data && data.themeMode !== 'auto' ? data.themeMode : scheme === 'dark' ? 'dark' : 'light';
-  const theme = useMemo(() => resolveTheme({ mode, accent: data ? data.accent : 'slate', money: data ? data.moneyColours : 'greenRed', textSize: data ? data.textSize : 1, darkSet: data ? data.darkSet : 'teal', lightSet: data ? data.lightSet : 'slateLight' }), [mode, data && data.accent, data && data.moneyColours, data && data.textSize, data && data.darkSet, data && data.lightSet]);
+  // Day & night checks the clock every few minutes.
+  const [clock, setClock] = useState(0);
+  const dayNight = !!(data && data.themeMode === 'daynight');
+  useEffect(() => {
+    if (!dayNight) return undefined;
+    const h = setInterval(() => setClock((n) => n + 1), 5 * 60 * 1000);
+    return () => clearInterval(h);
+  }, [dayNight]);
+  const mode = lookMode(data ? data.themeMode : 'auto', scheme, new Date(clock * 0 + Date.now()));
+  const theme = useMemo(() => ({ ...resolveTheme({ mode, accent: data ? data.accent : 'slate', money: data ? data.moneyColours : 'greenRed', textSize: data ? data.textSize : 1, darkSet: data ? data.darkSet : 'glass', lightSet: data ? data.lightSet : 'sky' }), font: (data && data.font) || 'fraunces' }), [mode, data && data.accent, data && data.moneyColours, data && data.textSize, data && data.darkSet, data && data.lightSet, data && data.font]);
   const flows = useMemo(() => (data ? allFlows(data) : []), [data && data.records]);
 
   const nums = (data && data.numbers) || DEFAULTS.numbers;

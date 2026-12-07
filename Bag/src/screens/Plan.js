@@ -4,11 +4,13 @@ import { Animated, Easing, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '../state/store';
 import { useNav } from '../nav';
-import { Bar, Button, Card, Empty, Ring, Seg, Squish, T, useTheme } from '../ui/kit';
+import { Bar, Button, Card, Empty, Ring, Seg, Squish, T, useTheme, Press as Pressable } from '../ui/kit';
 import { catColor } from '../lib/look';
 import { TabTitle } from '../ui/parts';
-import { accountBalance, budgetStatus, live } from '../lib/ledger';
-import { daysBetween, fmtDate, today } from '../lib/dates';
+import { accountBalance, budgetStatus, compareStretch, live } from '../lib/ledger';
+import { SplitCard } from './Split';
+import { YearlyBillsCard } from './Extras26';
+import { addDays, daysBetween, fmtDate, monthLabel, periodOf, today } from '../lib/dates';
 import { round2 } from '../lib/money';
 
 export function BudgetRow({ b, first }) {
@@ -21,6 +23,19 @@ export function BudgetRow({ b, first }) {
   const col = st.state === 'over' ? th.out : st.state === 'warn' ? th.warnBar : th.accent;
   const plannedPct = st.limit ? Math.min(100 - used, (st.planned / st.limit) * 100) : 0;
   const note = st.state === 'over' ? `${app.money(-st.left)} over` : `${app.money(st.left)} left${st.planned ? ` · ${app.money(st.planned)} upcoming` : ''}`;
+  // More or less than the period before and your average, the same days in.
+  const vs = useMemo(() => {
+    const opts = { weekStart: app.data.weekStart === 0 ? 0 : app.data.weekStart || 1, monthStart: app.data.monthStartDay || 1 };
+    const per = periodOf(today(), b.period === 'week' ? 'week' : 'month', opts);
+    const c = compareStretch(app.data, per.from, today(), 'expense', { flows: app.flows });
+    if (!c) return null;
+    const mine = st.spent;
+    const prev = c.prevCats[b.categoryId] || 0;
+    const avg = c.avgCats[b.categoryId] || 0;
+    const t = (d) => (Math.abs(d) < 1 ? 'same as' : `${d > 0 ? '▲' : '▼'} ${app.money(Math.abs(d), { decimals: 0 })} vs`);
+    const name = b.period === 'week' ? 'last week' : monthLabel(addDays(per.from, -1).slice(0, 7)).split(' ')[0];
+    return `${t(round2(mine - prev))} ${name}${c.count > 1 ? ` · ${t(round2(mine - avg))} avg` : ''}`;
+  }, [app.flows, st.spent]);
   return (
     <Squish onPress={() => nav.push('category', { id: b.categoryId })} accessibilityLabel={`${cat.name} budget, ${note}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 14, borderRadius: 22, backgroundColor: th.card, marginTop: first ? 0 : 10, borderWidth: st.state === 'over' ? 1 : 0, borderColor: th.dangerSoft }}>
       <Ring pct={st.pct} color={st.state === 'over' ? th.out : st.state === 'warn' ? th.warnBar : catColor(cat)} size={58} stroke={5}>
@@ -36,6 +51,10 @@ export function BudgetRow({ b, first }) {
             <T size={12} color={st.todayLeft < 0 ? th.out : th.faint}>{st.spentToday ? `today ${app.money(st.spentToday, { decimals: 0 })} · ` : ''}{st.todayLeft < 0 ? `${app.money(-st.todayLeft)} over today` : `${app.money(st.todayLeft)} left today`}</T>
           </View>
         ) : st.state === 'over' ? <T size={12} color={th.out} style={{ marginTop: 4 }}>Nothing left a day</T> : null}
+        {vs ? <T size={12} color={th.faint} style={{ marginTop: 4 }}>{vs}</T> : null}
+        <Pressable onPress={() => nav.openSheet('whatif', { categoryId: b.categoryId, now: b.period === 'week' ? round2((st.limit * 52) / 12) : st.limit })} accessibilityRole="button" accessibilityLabel={`What if, ${cat.name}`} hitSlop={6} style={{ alignSelf: 'flex-start', marginTop: 4 }}>
+          <T size={12} weight="medium" color={th.link || th.accent}>What if… ›</T>
+        </Pressable>
       </View>
     </Squish>
   );
@@ -60,10 +79,11 @@ export function Budgets() {
     onPick: (id) => nav.push('budget', { categoryId: id }),
   });
   if (!budgets.length) {
-    return <Empty title="No budgets yet" text="Set a limit for a category, like groceries, and Bag shows how much is left. Upcoming bills show as a lighter bar." action="Set a budget" onAction={addBudget} />;
+    return <><SplitCard /><Empty title="No budgets yet" text="Set a limit for a category, like groceries, and Bag shows how much is left. Upcoming bills show as a lighter bar." action="Set a budget" onAction={addBudget} /><YearlyBillsCard /></>;
   }
   return (
     <>
+      <SplitCard />
       {month.length ? (
         <Card onPress={() => nav.setTab('Reports')} accessibilityLabel="Monthly budgets, see where it went">
           <T size={12} color={th.muted} style={{ letterSpacing: 0.8 }}>Monthly budgets</T>
@@ -76,6 +96,7 @@ export function Budgets() {
         {budgets.map((b, i) => <BudgetRow key={b.categoryId} b={b} first={i === 0} />)}
       </View>
       {free.length ? <Button label="Add a budget" kind="secondary" icon="plus" onPress={addBudget} /> : null}
+      <YearlyBillsCard />
     </>
   );
 }

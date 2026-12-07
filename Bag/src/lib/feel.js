@@ -18,5 +18,7 @@ export const feel = {
   pick: () => go(() => Haptics.selectionAsync()),
   firm: () => go(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)),
   done: () => go(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)),
+  // a double tick: a ring fills or a goal is hit (2.6)
+  double: () => { go(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)); setTimeout(() => go(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)), 120); },
   warn: () => go(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning)),
 };

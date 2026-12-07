@@ -7,10 +7,11 @@
 // the notification itself.
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import { addDays, fmtDate, parseYmd, relative, ymd } from './dates';
+import { addDays, fmtDate, lastDayOfMonth, parseYmd, relative, ymd } from './dates';
 import { fmtMoney } from './money';
 import { budgetStatus, displayName, isOpen, isPending, live, liveRecords } from './ledger';
 import { forecast, monthRecap, paydaysBetween } from './plan';
+import { splitOf, splitWeek } from './split';
 import { nextDates } from './repeats';
 
 export const CHANNEL = 'bag-reminders';
@@ -116,7 +117,9 @@ export function plan(data, now = new Date()) {
       const x = monthRecap(data, m, { now: today });
       const top = x.top[0] && x.top[0].cat ? ` ${x.top[0].cat.name} was ${x.top[0].pct}% of it.` : '';
       title = `Bag · ${parseYmd(`${m}-01`).toLocaleString('en-NZ', { month: 'long' })}`;
-      body = `Spent ${fmtMoney(x.expense, home, home)}, kept ${fmtMoney(x.kept, home, home)}${x.jars > 0 ? `, ${fmtMoney(x.jars, home, home)} into the jars` : ''}.${top}`;
+      const sp = splitOf(data, `${m}-01`, lastDayOfMonth(m), {});
+      const splitLine = sp.pay > 0 ? ` Needs ${sp.pct.needs}%, wants ${sp.pct.wants}%, saved ${sp.pct.savings}% of pay (aim ${sp.aim.needs}/${sp.aim.wants}/${sp.aim.savings}).` : '';
+      body = `Spent ${fmtMoney(x.expense, home, home)}, kept ${fmtMoney(x.kept, home, home)}${x.jars > 0 ? `, ${fmtMoney(x.jars, home, home)} into the jars` : ''}.${top}${splitLine}`;
     } catch (e) {
       // keep the plain one
     }
@@ -134,6 +137,26 @@ export function plan(data, now = new Date()) {
       const left = Math.max(0, tight.st.limit - tight.st.spent);
       add(`nudge-${sun}`, at(sun, '18:00'), `${c ? `${c.emoji} ${c.name}` : 'A budget'} is nearly used`, `${fmtMoney(left, home, home)} left this ${tight.b.period === 'week' ? 'week' : 'month'}`, { type: 'plan' });
     }
+  }
+  // Sunday check-in at 7pm: the week so far in one line.
+  if (r.sunday !== false) {
+    try {
+      const d = parseYmd(today);
+      const sun = addDays(today, (7 - d.getDay()) % 7);
+      const wk = splitWeek(data, sun);
+      const sp = splitOf(data, wk.from, sun, {});
+      const spent = sp.needs + sp.wants;
+      const jar = sp.jars > 0 ? `${fmtMoney(sp.jars, home, home)} into the jar` : 'nothing into the jar yet';
+      add(`sunday-${sun}`, at(sun, '19:00'), 'Bag · Your week', `Spent ${fmtMoney(spent, home, home)} · wants ${fmtMoney(sp.wants, home, home)} of ${fmtMoney(sp.target.wants, home, home)} · ${jar}.`, { type: 'plan' });
+    } catch (e) {
+      // a nice-to-have
+    }
+  }
+  // 1 January: your year in Bag is ready.
+  if (r.recap !== false) {
+    const y = Number(today.slice(0, 4));
+    const jan1 = `${y + 1}-01-01`;
+    if (addDays(today, 60) >= jan1) add(`year-${y}`, at(jan1, '10:00'), `Bag · ${y} in Bag`, 'Your year in one page: in, out, kept, your top 3 and your best streak. Open Reports to see it.', { type: 'reports' });
   }
   // Low balance: a few days before the bank looks like going below 0.
   const lw = data.lowWarn || {};
@@ -184,4 +207,15 @@ export function scheduleAll(data) {
   if (Platform.OS === 'web') return Promise.resolve();
   queue = queue.then(() => run(data)).catch(() => {});
   return queue;
+}
+
+// Shown straight away, e.g. "Wants is over this week".
+export async function notifyNow(title, body, data = {}) {
+  if (Platform.OS === 'web') return;
+  try {
+    await ensureChannel();
+    await Notifications.scheduleNotificationAsync({ content: { title, body, data }, trigger: null });
+  } catch (e) {
+    // no permission: the card in Bag still shows it
+  }
 }

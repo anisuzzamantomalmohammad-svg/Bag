@@ -60,10 +60,10 @@ export default function Upcoming({ nonce, day: startDay, filter: startFilter }) 
   useEffect(() => { if (nonce) { setMonth((startDay || now).slice(0, 7)); setSeeAll(startFilter === 'people'); } }, [nonce]);
   const ws = data.weekStart === 0 ? 0 : data.weekStart || 1;
 
-  // Your bank, day by day, to the end of the month you're looking at.
+  // All your accounts, day by day, to the end of the month you're looking at.
   const monthEnd = lastDayOfMonth(month);
   const horizon = Math.max(45, daysUntil(now, monthEnd));
-  const fc = useMemo(() => forecast(data, { flows, homePerUnit, now, days: horizon }), [flows, data.records, data.repeats, data.paydays, data.margin, homePerUnit, horizon]);
+  const fc = useMemo(() => forecast(data, { account: 'all', flows, homePerUnit, now, days: horizon }), [flows, data.records, data.repeats, data.paydays, data.margin, homePerUnit, horizon]);
   const warnDays = (data.lowWarn && Number(data.lowWarn.days)) || 3;
   const dayCalc = (d) => {
     if (!fc) return;
@@ -101,22 +101,22 @@ export default function Upcoming({ nonce, day: startDay, filter: startFilter }) 
   while (cells.length % 7) cells.push(null);
   const names = [0, 1, 2, 3, 4, 5, 6].map((i) => DAY_NAMES[(i + ws) % 7][0]);
   const dotColor = (k) => (k === 'gold' ? th.gold : k === 'in' ? th.in : th.out);
+  const inAcc = (id) => (fc && fc.account.ids ? fc.account.ids.includes(id) : !!fc && id === fc.account.id);
   // Past days: the real end-of-day balance, worked back from today.
   const first = useMemo(() => {
     if (!fc) return now;
     let f = now;
-    flows.forEach((x) => { if (x.accountId === fc.account.id && x.date < f) f = x.date; });
+    flows.forEach((x) => { if (inAcc(x.accountId) && x.date < f) f = x.date; });
     return f;
   }, [flows, fc && fc.account.id]);
   const past = useMemo(() => {
     const out = {};
     if (!fc) return out;
-    const aid = fc.account.id;
     const from = `${month}-01`;
     if (from > now) return out;
     const byDay = {};
     flows.forEach((f) => {
-      if (f.accountId !== aid || f.date > now) return;
+      if (!inAcc(f.accountId) || f.date > now) return;
       (byDay[f.date] = byDay[f.date] || []).push(f);
     });
     // End of today is the balance now; each day before is that less the day after's moves.
@@ -129,6 +129,7 @@ export default function Upcoming({ nonce, day: startDay, filter: startFilter }) 
         list.forEach((f) => {
           const r = f.record || {};
           if (r.type === 'transfer' && isJar(data.accounts[r.toAccountId]) && f.home < 0) kinds.add('gold');
+          else if (r.type === 'transfer' && f.home > 0 && fc.account.all) return; // a move between your own accounts
           else if (f.count === 'expense' || f.home < 0) kinds.add('out');
           else if (f.home > 0) kinds.add('in');
         });

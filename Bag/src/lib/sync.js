@@ -9,7 +9,7 @@
 // ({ id, deleted: true }) so it can't come back from the other phone.
 
 export const COLLECTIONS = ['records', 'accounts', 'categories', 'budgets', 'goals', 'repeats'];
-export const WHOLE_FIELDS = ['homeCurrency', 'secondCurrency', 'weekStart', 'monthStartDay', 'budgetRollover', 'margin', 'paydays', 'paydayDone', 'pins', 'defaultAccount', 'showAmounts', 'typeDefaults', 'nextUpDays', 'everyday'];
+export const WHOLE_FIELDS = ['homeCurrency', 'secondCurrency', 'weekStart', 'monthStartDay', 'budgetRollover', 'margin', 'paydays', 'paydayDone', 'pins', 'defaultAccount', 'showAmounts', 'typeDefaults', 'nextUpDays', 'everyday', 'split', 'payCats', 'hours', 'subsAsked', 'billUpSeen', 'payPlanDone'];
 
 // Settings that stay on one phone (never synced or backed up).
 export const PER_PHONE = [
@@ -17,6 +17,7 @@ export const PER_PHONE = [
   'reportsView', 'google', 'lastSyncAt', 'syncStamps', 'dirtyAt', 'lastDriveBackupAt', 'lastAccountId', 'notifAsked', 'tipsSeen',
   'secondOn', 'secondShow', 'homePeriod', 'photos', 'addMore', 'travel', 'lowWarn', 'evening', 'darkSet', 'lightSet',
   'vibration', 'reduceMotion', 'tilt', 'looks', 'lookNow', 'lookDay', 'paydayLater', 'seenNew', 'widget', 'nudgedWeek', 'checkedOn', 'homeFocus', 'homeAccount',
+  'colourPick', 'addOpen', 'guessPlace', 'darkPick', 'lightPick', 'colourDay', 'font', 'upgraded26', 'splitNudged', 'goalsHit', 'lastExportAt', 'backupNagDay', 'startedAt',
 ];
 
 const eq = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);

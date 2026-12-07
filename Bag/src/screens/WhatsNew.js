@@ -1,4 +1,4 @@
-// Shown once after updating to 2.5: what changed, in a few lines.
+// Shown once after updating to 2.6: what changed, in a few lines.
 import React, { useEffect } from 'react';
 import { View } from 'react-native';
 import { useApp } from '../state/store';
@@ -6,14 +6,17 @@ import { useNav } from '../nav';
 import { Button, Card, Screen, T, useTheme } from '../ui/kit';
 import { Appear } from '../ui/live';
 
-export const NEW_IN = '2.5';
+export const NEW_IN = '2.6';
 
 const LINES = [
-  ['🎨', 'New colours', 'Deep teal by default, like Deen. Lapis, Charcoal, Slate or Paper in Settings › Look.'],
-  ['💼', 'Pay on the graph', 'Your payday shows on the Home graph as a step up, next to rent.'],
-  ['🗓', 'Past days', 'The calendar shows what Bank really had each day. Tap one for its records.'],
-  ['▲', 'More or less', 'Reports says if you spent more than last month and than your average, per category too.'],
-  ['🫙', 'Savings in Records', 'Money into a jar shows as its own number, with a gold piece in the bar.'],
+  ['✨', 'Glass and lights', 'A new look with soft blue lights. 9 dark and 4 light colours, Day & night, a new colour each day if you like. Settings › Look.'],
+  ['🔤', 'Fraunces', 'Titles and numbers in Fraunces. Pick another font in Settings › Look.'],
+  ['📊', 'Reports in four tabs', 'Overview, Spending, Budgets and Savings, with one Week / Month / Year bar. Compare lives in Overview.'],
+  ['⚖️', 'Your split', 'Needs, wants and savings against your pay, at the top of Budgets. What if… on every budget.'],
+  ['🧾', 'Items and places', 'Add the items in a shop, with quantity and price. Pick where you bought it, or let Bag guess when you\'re near.'],
+  ['↩️', 'Refunds', 'A refund linked to a spend comes off that category instead of counting as income.'],
+  ['💼', 'Payday plan', 'When pay lands, Bag shows the bills before next payday, your savings share and what\'s left a day.'],
+  ['🏦', 'Import from bank', 'Bring in a CSV from ANZ, ASB, BNZ, Kiwibank or Westpac. Settings › Import from bank.'],
 ];
 
 export default function WhatsNew() {

@@ -3,7 +3,7 @@
     "name": "Bag",
     "slug": "bag",
     "owner": "anisuzzaman_tamal",
-    "version": "2.5.0",
+    "version": "2.6.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -15,12 +15,12 @@
     },
     "android": {
       "package": "com.tomal.bag",
-      "versionCode": 12,
+      "versionCode": 13,
       "icon": "./assets/icon.png",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "monochromeImage": "./assets/adaptive-monochrome.png",
-        "backgroundColor": "#37495E"
+        "backgroundColor": "#030817"
       },
       "edgeToEdgeEnabled": true,
       "blockedPermissions": [
@@ -46,10 +46,10 @@
           "image": "./assets/splash-icon-light.png",
           "imageWidth": 140,
           "resizeMode": "contain",
-          "backgroundColor": "#F1F3F6",
+          "backgroundColor": "#EAF2FC",
           "dark": {
             "image": "./assets/splash-icon-dark.png",
-            "backgroundColor": "#121821"
+            "backgroundColor": "#040A1A"
           }
         }
       ],
@@ -57,7 +57,7 @@
         "expo-notifications",
         {
           "icon": "./assets/notification-icon.png",
-          "color": "#37495E"
+          "color": "#2F7BFF"
         }
       ],
       [
@@ -68,6 +68,13 @@
       ],
       "expo-font",
       "expo-background-task",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Bag uses your location to suggest the shop you're at. It's optional and stays on your phone.",
+          "isAndroidBackgroundLocationEnabled": false
+        }
+      ],
       [
         "expo-image-picker",
         {

@@ -5,14 +5,16 @@ import { Alert, Image, Modal, Platform, View } from 'react-native';
 import { useApp } from '../state/store';
 import { useNav } from '../nav';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
-import { Bubble, Button, Card, Row, Screen, T, useTheme, Press as Pressable } from '../ui/kit';
+import { Bubble, Button, Card, Icon, Row, Screen, T, useTheme, Press as Pressable } from '../ui/kit';
 import { accountEmoji, catColor } from '../lib/look';
 import { IconButton, RecordRow, recordAmount, recordEmoji, useRecordActions } from '../ui/parts';
 import { TYPE_LABEL, displayName, flowsOf, homeOf, isOpen, isPending, kindOf, leftOf, liveRecords, paidOf, paymentsOf, rateOf, statusOf, byNewest } from '../lib/ledger';
 import { describe } from '../lib/repeats';
-import { fmtDate, ymd } from '../lib/dates';
-import { fmt, fmtApprox, parseAmount } from '../lib/money';
+import { addDays, daysBetween, fmtDate, today, ymd } from '../lib/dates';
+import { fmt, fmtApprox, parseAmount, round2 } from '../lib/money';
 import { pickPhoto } from '../lib/photos';
+import { ItemsCard } from './Shop';
+import { hoursFor } from '../lib/more26';
 
 function countsAs(r) {
   const f = flowsOf({ ...r, status: isPending(r) ? 'paid' : r.status });
@@ -92,6 +94,7 @@ export default function RecordDetail({ id }) {
         <Pressable onPress={editAmount} accessibilityRole="button" accessibilityLabel="Amount. Tap to change" hitSlop={4}>
           <T size={38} serif color={color} style={{ letterSpacing: -0.3 }}>{app.money(amt.value, { currency: r.currency, plus: amt.kind === 'in', decimals: Math.abs(amt.value) >= 100000 ? 0 : undefined })}</T>
         </Pressable>
+        {r.type === 'expense' && hoursFor(data, homeOf(r)) ? <T size={13} color={th.faint}>{hoursFor(data, homeOf(r))}</T> : null}
         {foreign ? <T size={13} color={r.rate === null ? th.warn : th.faint}>{r.rate === null ? 'Rate not in yet: not counted until it comes in, or tap Edit to type one' : `≈ ${app.money(homeOf(r))} ${home} at ${fmt(r.rate, { decimals: 4 })}${r.rateCheck ? ' · rate to check' : ''}`}</T>
           : sec ? <T size={13} color={th.faint}>{fmtApprox(sec.amount, sec.currency)}</T> : null}
         {showBadge ? (
@@ -132,6 +135,7 @@ export default function RecordDetail({ id }) {
               <T size={12.5} color={th.muted} style={{ marginTop: 6 }}>{app.money(r.status === 'settled' ? r.amount : paid, { currency: r.currency, decimals: r.amount >= 100000 ? 0 : undefined })} {r.type === 'iowe' ? 'paid' : 'back'} of {app.money(r.amount, { currency: r.currency, decimals: r.amount >= 100000 ? 0 : undefined })} · {Math.round(share * 100)}%</T>
             </Card>
             {open ? <Button label={r.type === 'iowe' ? 'Pay some back' : 'Got some back'} onPress={() => nav.openSheet('paydebt', { id: r.id })} /> : null}
+            {open && r.type === 'iowe' && left > 0 ? <Payoff leftHome={round2(left * rateOf(r))} due={r.dueDate} /> : null}
             {open ? (
               <Pressable onPress={() => nav.openSheet('settle', { id: r.id })} accessibilityRole="button" hitSlop={6} style={{ alignSelf: 'center', marginTop: -4 }}>
                 <T size={13} weight="medium" color={th.accent}>{r.type === 'iowe' ? 'Paid it all back' : 'Got it all back'}</T>
@@ -156,6 +160,12 @@ export default function RecordDetail({ id }) {
           </>
         );
       })() : null}
+      {r.type === 'expense' ? <ItemsCard r={r} /> : null}
+      {r.refundOf && data.records[r.refundOf] && !data.records[r.refundOf].deleted ? (
+        <Card pad={0} style={{ paddingHorizontal: 16 }}>
+          <Row first label="Refund for" value={displayName(data.records[r.refundOf], data)} sub={`Comes off ${((data.categories[r.refundCat] || {}).name) || 'that category'}, not counted as income`} onPress={() => nav.push('record', { id: r.refundOf })} />
+        </Card>
+      ) : null}
       {debt && r.status === 'settled' ? <Button label={r.type === 'iowe' ? 'Not paid back yet' : 'Not back yet'} kind="secondary" onPress={() => app.reopenRecord(r.id)} /> : null}
 
       <Card pad={0} style={{ paddingHorizontal: 16 }}>
@@ -238,5 +248,33 @@ export default function RecordDetail({ id }) {
       ) : null}
       {cat && !cat.deleted ? <Button label={`See all ${cat.name}`} kind="ghost" onPress={() => nav.push('category', { id: cat.id })} /> : null}
     </Screen>
+  );
+}
+
+// When will it be paid off? Pick a weekly amount and see the month; and what
+// it takes to finish by the date you set.
+function Payoff({ leftHome, due }) {
+  const app = useApp();
+  const th = useTheme();
+  const [week, setWeek] = useState(Math.max(10, Math.round(leftHome / 520 / 10) * 10 || 50));
+  const weeks = week > 0 ? Math.ceil(leftHome / week) : 0;
+  const end = addDays(today(), weeks * 7);
+  const byDue = due && due > today() ? round2(leftHome / Math.max(1, daysBetween(today(), due) / 7)) : null;
+  const step = week >= 200 ? 25 : 10;
+  return (
+    <Card style={{ gap: 6 }}>
+      <T size={11} color={th.faint} style={{ letterSpacing: 1.4 }}>WHEN WILL IT BE PAID OFF?</T>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <T size={13.5} color={th.muted}>Paying a week</T>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <Pressable onPress={() => setWeek((v) => Math.max(step, v - step))} accessibilityRole="button" accessibilityLabel="Less a week" style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: th.soft, alignItems: 'center', justifyContent: 'center' }}><Icon name="minus" size={18} /></Pressable>
+          <T serif size={26}>{app.money(week, { decimals: 0 })}</T>
+          <Pressable onPress={() => setWeek((v) => v + step)} accessibilityRole="button" accessibilityLabel="More a week" style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: th.soft, alignItems: 'center', justifyContent: 'center' }}><Icon name="plus" size={18} /></Pressable>
+        </View>
+      </View>
+      <Row first label="Paid off" value={<T size={14} weight="semi">{fmtDate(end, { year: true }).split(' ').slice(-2).join(' ')}</T>} chevron={false} minHeight={42} />
+      {byDue ? <Row label={`To finish by ${fmtDate(due, { year: true }).split(' ').slice(-2).join(' ')}`} value={<T size={14} weight="semi" color={th.gold}>≈ {app.money(byDue, { decimals: 0 })} a week</T>} chevron={false} minHeight={42} /> : null}
+      <T size={11.5} color={th.faint}>Uses today's rate.</T>
+    </Card>
   );
 }
