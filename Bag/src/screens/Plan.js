@@ -4,7 +4,8 @@ import { Animated, Easing, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '../state/store';
 import { useNav } from '../nav';
-import { Bar, Button, Card, Empty, Ring, Seg, Squish, T, useTheme, Press as Pressable } from '../ui/kit';
+import { Bar, Bubble, Button, Card, Empty, Ring, Seg, Squish, T, useTheme, Press as Pressable } from '../ui/kit';
+import { Climb, JarScene, SeaWall } from '../ui/scenes';
 import { catColor } from '../lib/look';
 import { TabTitle } from '../ui/parts';
 import { accountBalance, budgetStatus, compareStretch, live } from '../lib/ledger';
@@ -38,13 +39,18 @@ export function BudgetRow({ b, first }) {
   }, [app.flows, st.spent]);
   return (
     <Squish onPress={() => nav.push('category', { id: b.categoryId })} accessibilityLabel={`${cat.name} budget, ${note}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 14, borderRadius: 22, backgroundColor: th.card, marginTop: first ? 0 : 10, borderWidth: st.state === 'over' ? 1 : 0, borderColor: th.dangerSoft }}>
-      <Ring pct={st.pct} color={st.state === 'over' ? th.out : st.state === 'warn' ? th.warnBar : catColor(cat)} size={58} stroke={5}>
-        <T size={12} weight="semi">{Math.round(st.pct * 100)}%</T>
-      </Ring>
       <View style={{ flex: 1 }}>
-        <T>{cat.emoji} {cat.name}</T>
-        <T size={13} color={st.state === 'over' ? th.out : st.state === 'warn' ? th.warn : th.faint}>{app.money(st.spent)} of {app.money(st.limit)} · {note}</T>
-        {plannedPct ? <Bar height={4} style={{ marginTop: 6 }} parts={[{ pct: used, color: col }, { pct: plannedPct, color: th.planned }]} /> : null}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <Bubble emoji={cat.emoji} color={catColor(cat)} size={34} />
+          <View style={{ flex: 1 }}>
+            <T>{cat.name}</T>
+            <T size={12.5} color={th.faint}>{app.money(st.spent)} of {app.money(st.limit)}</T>
+          </View>
+          <T size={13.5} weight="semi" color={st.state === 'over' ? th.out : st.state === 'warn' ? th.warn : th.in}>{st.state === 'over' ? `${app.money(-st.left)} over` : `${app.money(st.left)} left`}</T>
+        </View>
+        {/* 2.7: the budget as water behind a sea wall. */}
+        <SeaWall spent={st.spent} limit={st.limit} planned={st.planned} color={catColor(cat)} />
+        {st.planned ? <T size={12} color={th.faint} style={{ marginTop: 4 }}>{app.money(st.planned)} upcoming, shown as paler water</T> : null}
         {st.state !== 'over' && st.perDay > 0 ? (
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 6 }}>
             <T size={13}><T size={13} weight="semi">≈ {app.money(st.perDay)} a day</T><T size={12} color={th.faint}> for {st.daysLeft} {st.daysLeft === 1 ? 'day' : 'days'}</T></T>
@@ -150,14 +156,10 @@ export function Goals() {
       {goals.map((g) => {
         const p = goalProgress(app, g);
         return (
-          <Card key={g.id} onPress={() => nav.push('goal', { id: g.id })} accessibilityLabel={`${g.name}, ${Math.round(p.pct * 100)} percent`} style={{ flexDirection: 'row', alignItems: 'center', gap: 18, padding: 20, marginBottom: 12 }}>
-            <Jar pct={p.pct} color={p.done ? th.in : '#7FB2F0'} />
-            <View style={{ flex: 1 }}>
-              <T size={13} color={th.faint}>{g.emoji || '🎯'} {g.name}</T>
-              <T serif size={28}>{app.money(p.saved)}</T>
-              <T size={13} color={th.muted}>of {app.money(p.target)} · {Math.round(p.pct * 100)}%</T>
-              <T size={12.5} color={p.done ? th.in : th.faint} style={{ marginTop: 6 }}>{p.done ? 'Reached' : g.date ? `By ${fmtDate(g.date)}${p.perMonth ? ` · ${app.money(p.perMonth)} a month gets you there` : ''}` : p.acc ? p.acc.name : 'No account linked'}</T>
-            </View>
+          <Card key={g.id} onPress={() => nav.push('goal', { id: g.id })} accessibilityLabel={`${g.name}, ${Math.round(p.pct * 100)} percent`} pad={0} style={{ marginBottom: 12 }}>
+            {/* 2.7: a goal as a climb to the flag. */}
+            <Climb pct={p.pct} title={`${g.emoji || '🎯'} ${g.name}`} sub={`${app.money(p.saved)} of ${app.money(p.target)} · ${Math.round(p.pct * 100)}% up`} />
+            <T size={12.5} color={p.done ? th.in : th.faint} style={{ paddingHorizontal: 14, paddingBottom: 12 }}>{p.done ? 'Reached the top' : g.date ? `By ${fmtDate(g.date)}${p.perMonth ? ` · ${app.money(p.perMonth)} a month gets you there` : ''}` : p.acc ? `Follows ${p.acc.name}` : 'No account linked'}</T>
           </Card>
         );
       })}

@@ -81,6 +81,9 @@ export function PlusButton({ onPress }) {
 // The faint colour wash at the top of each tab.
 export function TabTint({ tab }) {
   const th = useTheme();
+  // 2.7: the moving worlds have their own sky.
+  const { data } = useApp();
+  if (data && data.worlds !== false) return null;
   const c = (th.tints || {})[tab] || th.bg;
   const two = tab === 'Home' && th.glowA;
   return (

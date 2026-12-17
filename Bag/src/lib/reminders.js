@@ -10,7 +10,7 @@ import * as Notifications from 'expo-notifications';
 import { addDays, fmtDate, lastDayOfMonth, parseYmd, relative, ymd } from './dates';
 import { fmtMoney } from './money';
 import { budgetStatus, displayName, isOpen, isPending, live, liveRecords } from './ledger';
-import { forecast, monthRecap, paydaysBetween } from './plan';
+import { forecast, monthRecap, paydaysBetween, perDay } from './plan';
 import { splitOf, splitWeek } from './split';
 import { nextDates } from './repeats';
 
@@ -148,6 +148,24 @@ export function plan(data, now = new Date()) {
       const spent = sp.needs + sp.wants;
       const jar = sp.jars > 0 ? `${fmtMoney(sp.jars, home, home)} into the jar` : 'nothing into the jar yet';
       add(`sunday-${sun}`, at(sun, '19:00'), 'Bag · Your week', `Spent ${fmtMoney(spent, home, home)} · wants ${fmtMoney(sp.wants, home, home)} of ${fmtMoney(sp.target.wants, home, home)} · ${jar}.`, { type: 'plan' });
+    } catch (e) {
+      // a nice-to-have
+    }
+  }
+  // 2.7: a free trial about to start charging, 2 days before it ends.
+  live(data.repeats || {}).forEach((rep) => {
+    if (!rep.trialEnds || rep.paused) return;
+    const t = rep.template || {};
+    const warn = addDays(rep.trialEnds, -2);
+    if (warn >= today && warn <= until) add(`trial-${rep.id}-${rep.trialEnds}`, at(warn, r.time), `${t.name || 'A free trial'} starts charging in 2 days`, `Then ${fmtMoney(t.amount, t.currency, home)} ${rep.freq === 'year' ? 'a year' : rep.freq === 'week' ? 'a week' : 'a month'}. Cancel before ${parseYmd(rep.trialEnds).toLocaleString('en-NZ', { weekday: 'long' })} if you don't want it.`, { type: 'repeat', id: rep.id });
+  });
+  // 2.7: Friday at 5, how much the weekend can take and keep you on plan.
+  if (r.nudges !== false) {
+    try {
+      const d = parseYmd(today);
+      const fri = addDays(today, (5 - d.getDay() + 7) % 7);
+      const pd = perDay(data, { now: fri });
+      if (pd && pd.each > 0) add(`weekend-${fri}`, at(fri, '17:00'), 'Bag · This weekend', `About ${fmtMoney(pd.each * Math.min(3, pd.days), home, home)} for Friday to Sunday keeps you on plan until payday.`, { type: 'home' });
     } catch (e) {
       // a nice-to-have
     }

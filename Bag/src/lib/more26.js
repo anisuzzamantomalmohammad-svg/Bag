@@ -6,7 +6,7 @@ import { addDays, daysBetween, monthKeys, today as todayYmd } from './dates';
 import { allFlows, comingUp, itemEffect, itemRecord, live, liveRecords, rateOf } from './ledger';
 import { describe, nextDate } from './repeats';
 import { bucketOf, splitAim } from './split';
-import { jars, nextPayday } from './plan';
+import { jars, nextPayday, wantDays as wantDaysOf } from './plan';
 
 const homeAmt = (t) => round2((Number(t.amount) || 0) * rateOf(t));
 const NOT_SUBS = ['rent', 'bills'];
@@ -90,11 +90,8 @@ export function yearlyBills(data, now = todayYmd()) {
 // Days in a row with nothing spent on wants, up to today, and the best run
 // this month. { now, best }
 export function wantStreak(data, { flows = allFlows(data), now = todayYmd() } = {}) {
-  const wantDays = new Set();
-  flows.forEach((f) => {
-    if (f.count !== 'expense' || f.home >= 0) return;
-    if (bucketOf(data.categories[f.categoryId]) === 'want') wantDays.add(f.date);
-  });
+  // 2.7: the same rule as no-spend days (subscriptions don't count).
+  const wantDays = wantDaysOf(data, '0000-01-01', now, flows);
   let first = null;
   flows.forEach((f) => { if (f.count && (!first || f.date < first)) first = f.date; });
   if (!first) return { now: 0, best: 0 };

@@ -11,13 +11,14 @@ import { useApp } from '../state/store';
 import { useNav } from '../nav';
 import { Balance, Bar, Bubble, Button, Card, DaysRing, EmojiLabel, Icon, Ring, Row, Seg, Squish, T, useTheme, Press as Pressable } from '../ui/kit';
 import { RecordRow, TabTint, recordEmoji } from '../ui/parts';
-import BalanceLine from '../ui/line';
-import { Appear, Backdrop, Tilt, useCountUp } from '../ui/live';
+import Tide from '../ui/tide';
+import { mixHex } from '../ui/worlds';
+import { Appear, Backdrop, Tilt, useAlive, useCountUp, useShown } from '../ui/live';
 import { balanceLine, budgetStatus, byNewest, comingUp, daysUntil, displayName, dueToAsk, homeOf, incomeExpense, isOpen, itemEffect, itemRecord, leftOf, live, liveRecords, netWorth, otherMoves, paidOf, rateOf, recentRecords, upcomingUntil, accountBalance } from '../lib/ledger';
 import { DAY_NAMES, addDays, fmtDate, fmtShort, parseYmd, periodOf, today } from '../lib/dates';
 import { fmtApprox, round2 } from '../lib/money';
 import { accountEmoji, alpha, catColor, tint } from '../lib/look';
-import { DOW, defaultIn, forecast, paydayItems, groupOf, homeGroups, isJar, jars, marginOf, paydaysToConfirm, perDay, savedLine, toSpend } from '../lib/plan';
+import { DOW, defaultIn, forecast, wantDays, paydayItems, groupOf, homeGroups, isJar, jars, marginOf, paydaysToConfirm, perDay, savedLine, toSpend } from '../lib/plan';
 import { describe } from '../lib/repeats';
 import { feel } from '../lib/feel';
 import { Notes26 } from './Extras26';
@@ -284,7 +285,7 @@ function Legend({ color, label }) {
   const th = useTheme();
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-      <View style={{ width: 14, height: 3, borderRadius: 2, backgroundColor: color }} />
+      <View style={{ width: 14, height: 9, borderTopLeftRadius: 3, borderTopRightRadius: 3, backgroundColor: alpha(color, 0.55), borderTopWidth: 1.5, borderTopColor: color }} />
       <T size={11.5} color={th.muted}>{label}</T>
     </View>
   );
@@ -469,6 +470,8 @@ export default function Home() {
   const { data, flows, money, second, homePerUnit } = app;
   const now = today();
   const motion = !data.reduceMotion;
+  const alive = useAlive();
+  const shownTab = useShown();
   const accounts = live(data.accounts);
   const groups = useMemo(() => homeGroups(data, { flows, homePerUnit }), [data.accounts, flows, homePerUnit]);
 
@@ -683,14 +686,13 @@ export default function Home() {
   // The breakdown card (shown after you tap the line) and its pop-up.
   const spendDays = useMemo(() => {
     const from = period === 'total' ? addDays(now, -29) : rangeFrom;
-    const spent = new Set();
-    accFlows.forEach((f) => { if (f.count === 'expense' && f.date >= from && f.date <= now) spent.add(f.date); });
+    const spent = wantDays(data, from, now, accFlows);
     let free = 0;
     for (let d = from; d <= now; d = addDays(d, 1)) if (!spent.has(d)) free += 1;
     let run = 0;
     for (let d = now; d >= from && !spent.has(d); d = addDays(d, -1)) run += 1;
     return { free, run };
-  }, [accFlows, rangeFrom, now, period]);
+  }, [accFlows, rangeFrom, now, period, data.categories]);
   const lineInfo = () => {
     const days = {};
     let big = null;
@@ -767,13 +769,19 @@ export default function Home() {
   return (
     <View style={{ flex: 1, backgroundColor: th.bg }}>
       <TabTint tab="Home" />
-      <Backdrop />
+      <Backdrop world={'sea'} />
       <ScrollView scrollEnabled={!scrub} contentContainerStyle={{ paddingTop: insets.top + 10, paddingHorizontal: 18, paddingBottom: 110 + insets.bottom }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 40 }}>
           <T size={13} weight="medium" color={th.muted}>{fmtDate(now, { weekday: true, long: true, year: false })}</T>
-          <Squish onPress={() => nav.push('settings')} accessibilityLabel="Settings" style={{ width: 38, height: 38, borderRadius: 13, backgroundColor: '#9AB6EE', alignItems: 'center', justifyContent: 'center' }}>
-            {who ? <T size={13} weight="semi" color="#0E131A">{who}</T> : <Icon name="settings" size={17} color="#0E131A" />}
-          </Squish>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            {/* 2.7: hide every amount (on the bus, showing someone your screen). */}
+            <Squish onPress={() => { feel.pick(); app.update({ hideAmounts: !data.hideAmounts }); }} accessibilityLabel={data.hideAmounts ? 'Show amounts' : 'Hide amounts'} style={{ width: 38, height: 38, borderRadius: 13, backgroundColor: data.hideAmounts ? alpha(th.lineA || '#9AB6EE', 0.3) : th.card, borderWidth: 1, borderColor: th.line, alignItems: 'center', justifyContent: 'center' }}>
+              <Icon name={data.hideAmounts ? 'eye-off' : 'eye'} size={17} color={th.ink} />
+            </Squish>
+            <Squish onPress={() => nav.push('settings')} accessibilityLabel="Settings" style={{ width: 38, height: 38, borderRadius: 13, backgroundColor: '#9AB6EE', alignItems: 'center', justifyContent: 'center' }}>
+              {who ? <T size={13} weight="semi" color="#0E131A">{who}</T> : <Icon name="settings" size={17} color="#0E131A" />}
+            </Squish>
+          </View>
         </View>
 
         <Appear delay={60}>
@@ -823,12 +831,12 @@ export default function Home() {
             </View>
 
             <View style={{ marginHorizontal: -18, marginTop: 2 }}>
-              <BalanceLine line={line} ticks={ticks} money={money} motion={motion} onScrub={setScrub} period={two} details={details} onTap={toggleDetails} height={160} gold={gold} />
+              <Tide line={line} ticks={ticks} money={money} motion={motion} alive={alive && shownTab !== 0} shown={shownTab} onScrub={setScrub} period={two} periodWord={period} details={details} onTap={toggleDetails} height={176} gold={gold} />
             </View>
             {two || gold ? (
               <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 14, flexWrap: 'wrap' }}>
-                {two ? <Legend color={th.lineB} label="With carried in" /> : null}
-                {two ? <Legend color={th.lineP} label={`This ${period} only`} /> : null}
+                {two ? <Legend color={th.lineA} label="With carried in" /> : null}
+                {two ? <Legend color={mixHex(th.lineA || '#7FB2F0', th.mode === 'dark' ? '#1E3A8A' : '#3B5BA8', 0.5)} label={`This ${period} only`} /> : null}
                 {gold ? <Legend color={th.gold} label="In the jars" /> : null}
               </View>
             ) : null}

@@ -40,7 +40,8 @@ export function widgetModel(data, { now = todayYmd(), view = 'month', homePerUni
   const n = (v, o = {}) => fmt(v, { decimals, negative, ...o });
   const flows = allFlows(data);
   const balance = round2(totalBalance(data, { flows, homePerUnit }));
-  const locked = !!(data.lock && data.lock.on && !data.lock.widgetNumbers);
+  // 2.7: Hide amounts hides them on the widget too.
+  const locked = !!data.hideAmounts || !!(data.lock && data.lock.on && !data.lock.widgetNumbers);
 
   let from;
   let to = now;

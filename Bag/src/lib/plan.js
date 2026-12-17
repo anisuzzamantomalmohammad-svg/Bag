@@ -4,7 +4,7 @@
 import { round2 } from './money';
 import { accountKind } from './look';
 import { addDays, daysBetween, inRange, parseYmd, today as todayYmd, ymd } from './dates';
-import { accountBalance, allFlows, categoryTotals, comingUp, incomeExpense, itemRecord, live, rateOf, upcomingUntil } from './ledger';
+import { accountBalance, allFlows, openingHome, categoryTotals, comingUp, incomeExpense, itemRecord, live, rateOf, upcomingUntil } from './ledger';
 
 /* ------------------------------ Groups ------------------------------ */
 
@@ -79,6 +79,8 @@ export function savedLine(data, { from, now, flows = allFlows(data) }) {
   let v = round2(list.reduce((t, a) => t + accountBalance(data, a, { flows, upTo: addDays(from, -1) }).home, 0));
   const byDay = {};
   flows.forEach((f) => { if (ids.has(f.accountId) && f.date >= from && f.date <= now) byDay[f.date] = (byDay[f.date] || 0) + f.home; });
+  // 2.7: a jar opened inside the stretch counts from that day.
+  list.forEach((a) => { if (a.openingDate && a.openingDate >= from && a.openingDate <= now) byDay[a.openingDate] = (byDay[a.openingDate] || 0) + openingHome(a); });
   const pts = [];
   for (let d = from; d <= now; d = addDays(d, 1)) {
     v += byDay[d] || 0;
@@ -395,8 +397,7 @@ export function monthRecap(data, month, { flows = allFlows(data), now = todayYmd
   const cats = categoryTotals(data, from, to, 'expense', flows);
   const total = cats.reduce((t, c) => t + c.total, 0) || 1;
   const top = cats.slice(0, 2).map((c) => ({ ...c, cat: data.categories[c.categoryId] || null, pct: Math.round((c.total / total) * 100) }));
-  const spent = new Set();
-  flows.forEach((f) => { if (f.count === 'expense' && f.date >= from && f.date <= to) spent.add(f.date); });
+  const spent = wantDays(data, from, to, flows);
   const days = daysBetween(from, to) + 1;
   const ev = live(data.accounts).filter((a) => !isJar(a)).map((a) => a.id);
   const planned = new Set(live(data.repeats).filter((r) => r.template && r.template.type === 'expense').map((r) => r.template.categoryId));
@@ -406,6 +407,20 @@ export function monthRecap(data, month, { flows = allFlows(data), now = todayYmd
     month, from, to, income: ie.income, expense: ie.expense, kept: round2(ie.income - ie.expense),
     jars: savedIn(data, from, to, flows), top, noSpend: days - spent.size, days, everyday: round2(everyday / days),
   };
+}
+
+/* ------------------------------ No-spend days ------------------------------ */
+
+// 2.7: a no-spend day is a day with nothing spent on wants. Needs like rent
+// and groceries, and subscriptions that charge by themselves, don't break it.
+export function wantDays(data, from, to, flows = allFlows(data)) {
+  const { bucketOf } = require('./split');
+  const out = new Set();
+  flows.forEach((f) => {
+    if (f.count !== 'expense' || f.date < from || f.date > to || f.categoryId === 'subscriptions' || (f.record && f.record.repeatId)) return;
+    if (bucketOf(data.categories[f.categoryId]) === 'want') out.add(f.date);
+  });
+  return out;
 }
 
 /* ------------------------------ Jar goals ------------------------------ */
@@ -444,11 +459,10 @@ export function goalOf(data, jar, { flows = allFlows(data), homePerUnit, now = t
 export function stretchStats(data, from, to, { flows = allFlows(data), now = todayYmd() } = {}) {
   const end = to > now ? now : to;
   const days = Math.max(1, daysBetween(from, end) + 1);
-  const spentOn = new Set();
+  const spentOn = wantDays(data, from, end, flows);
   let everyday = 0;
   flows.forEach((f) => {
     if (f.count !== 'expense' || f.date < from || f.date > end) return;
-    spentOn.add(f.date);
     if (f.payment || (f.record && f.record.repeatId)) return;
     everyday += -f.home;
   });

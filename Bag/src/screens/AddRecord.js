@@ -17,6 +17,7 @@ import { pickPhoto } from '../lib/photos';
 import { defaultIn, homeGroups } from '../lib/plan';
 import { cleanItems, itemsTotal, lastShopItems, nearShops, recentShops } from '../lib/shop';
 import { hereNow } from '../lib/where';
+import { abroadCost } from '../lib/abroad';
 import { feel } from '../lib/feel';
 import { hoursFor } from '../lib/more26';
 import { ItemsEditor, RefundFor } from './Shop';
@@ -130,6 +131,11 @@ export default function AddRecord({ id, type: startType, prefill, upcoming: star
   const [shopGuess, setShopGuess] = useState(false);
   const [itemsOpen, setItemsOpen] = useState(!!(init.items && init.items.length));
   const [refundOf, setRefundOf] = useState(old ? old.refundOf || null : null);
+  // 2.7: sent abroad: what they got, in their currency, and the service.
+  const [abroadOn, setAbroadOn] = useState(!!(old ? old.abroad : init.abroad));
+  const [abroadGot, setAbroadGot] = useState(old && old.abroad ? String(old.abroad.got || '') : '');
+  const [abroadCur, setAbroadCur] = useState((old && old.abroad && old.abroad.gotCurrency) || (data.secondCurrency && data.secondCurrency !== home ? data.secondCurrency : 'BDT'));
+  const [abroadService, setAbroadService] = useState((old && old.abroad && old.abroad.service) || '');
   const [errors, setErrors] = useState({});
   const dirty = useRef(false);
   const touch = (fn) => (v) => { dirty.current = true; setErrors({}); fn(v); };
@@ -206,6 +212,9 @@ export default function AddRecord({ id, type: startType, prefill, upcoming: star
     setShopGuess(false);
     if (!s) { setShop(null); return; }
     setShop({ name: s.name, ...(Number.isFinite(s.lat) ? { lat: s.lat, lng: s.lng } : {}) });
+    // 2.7: no spot saved for this place yet? If location is already allowed,
+    // keep where you are now, so "Near you" can find it next time.
+    if (!Number.isFinite(s.lat)) hereNow({ timeout: 4000 }).then((h) => { if (h) setShop((cur) => (cur && cur.name === s.name && !Number.isFinite(cur.lat) ? { ...cur, lat: h.lat, lng: h.lng } : cur)); });
     if (!categoryId && s.categoryId && data.categories[s.categoryId] && !data.categories[s.categoryId].deleted) setCategoryId(s.categoryId);
   } });
   const isRefund = type === 'income' && categoryId === 'refunds';
@@ -282,6 +291,7 @@ export default function AddRecord({ id, type: startType, prefill, upcoming: star
       refundOf: isRefund && refundOf ? refundOf : undefined,
       refundCat: isRefund && refundOf && data.records[refundOf] ? data.records[refundOf].categoryId : undefined,
       tags: tags.split(/[\s,]+/).map((t) => t.replace(/^#/, '').trim().toLowerCase()).filter(Boolean),
+      abroad: type === 'expense' && abroadOn && parseAmount(abroadGot) > 0 ? { got: parseAmount(abroadGot), gotCurrency: abroadCur, service: abroadService.trim() } : undefined,
     };
     const dup = !old && (type === 'expense' || type === 'income') ? findDuplicate(data, draft) : null;
     if (dup && !confirmed) {
@@ -592,6 +602,24 @@ export default function AddRecord({ id, type: startType, prefill, upcoming: star
             ))}
             <Chip label="Custom" on={preset === 'custom'} onPress={() => nav.push('repeat', { draftRule: customRule, start: isDebt ? dueDate : date, type, onDone: (r) => { dirty.current = true; setCustomRule(r); setPreset('custom'); setRepeatOpen(false); } })} />
           </Chips>
+        ) : null}
+        {type === 'expense' ? (
+          <Row label="🌏 Sent abroad" sub={abroadOn ? null : 'Wise, Remitly, a bank: see what it really cost'} right={<Toggle value={abroadOn} onChange={(v) => { dirty.current = true; setAbroadOn(v); }} label="Sent abroad" />} />
+        ) : null}
+        {type === 'expense' && abroadOn ? (
+          <View style={{ paddingBottom: 12, gap: 10 }}>
+            <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end' }}>
+              <Field label="They got" value={abroadGot} onChangeText={touch(setAbroadGot)} keyboardType="decimal-pad" placeholder="10,412" style={{ flex: 1 }} inputStyle={{ backgroundColor: th.soft }} />
+              <Button small kind="secondary" label={abroadCur} onPress={() => nav.openSheet('currency', { value: abroadCur, onPick: (c) => { dirty.current = true; setAbroadCur(c); } })} style={{ minHeight: 50 }} />
+            </View>
+            <Field label="Service" value={abroadService} onChangeText={touch(setAbroadService)} placeholder="Wise" autoCapitalize="words" inputStyle={{ backgroundColor: th.soft }} />
+            {(() => {
+              const c = abroadCost({ amount: amt || 0, rate: foreign ? rate || 1 : 1, abroad: { got: parseAmount(abroadGot), gotCurrency: abroadCur } }, app.homePerUnit);
+              if (!c) return <T size={12.5} color={th.faint}>Type the amount you sent above, fees included, and what arrived here.</T>;
+              if (c.cost === null) return <T size={12.5} color={th.faint}>No market rate for {abroadCur} yet. It shows once Bag has one.</T>;
+              return <T size={13} color={c.cost > 0 ? th.warn : th.in}>Real cost {app.money(c.cost)} ({c.pct}%) against the market rate. You got {c.rate} {abroadCur} per {home}.</T>;
+            })()}
+          </View>
         ) : null}
         {type === 'expense' && !old ? (
           <Row label="Split with someone" right={<Toggle value={split} onChange={(v) => { dirty.current = true; setSplit(v); }} label="Split with someone" />} />

@@ -15,6 +15,24 @@ import { fmt, fmtApprox, parseAmount, round2 } from '../lib/money';
 import { pickPhoto } from '../lib/photos';
 import { ItemsCard } from './Shop';
 import { hoursFor } from '../lib/more26';
+import { abroadCost } from '../lib/abroad';
+
+// 2.7: what a transfer abroad really cost against the market rate.
+function AbroadCard({ r }) {
+  const app = useApp();
+  const th = useTheme();
+  const c = abroadCost(r, app.homePerUnit);
+  if (!c) return null;
+  return (
+    <Card pad={0} style={{ paddingHorizontal: 16 }}>
+      <Row first label="🌏 Sent abroad" sub={c.service || null} value={app.money(c.sent)} chevron={false} />
+      <Row label="They got" value={`${fmt(c.got, { decimals: 0 })} ${c.gotCurrency}`} chevron={false} />
+      <Row label="Your rate" value={`${c.rate} ${c.gotCurrency} per ${app.data.homeCurrency}`} chevron={false} />
+      {c.market !== null ? <Row label="At the market rate" sub="What they'd have got with no fee or markup" value={app.money(c.market)} chevron={false} /> : null}
+      {c.cost !== null ? <Row label="Real cost" value={<T size={14} weight="semi" color={c.cost > 0 ? th.warn : th.in}>{app.money(c.cost)} · {c.pct}%</T>} chevron={false} /> : <Row label="Real cost" sub={`No market rate for ${c.gotCurrency} yet`} chevron={false} />}
+    </Card>
+  );
+}
 
 function countsAs(r) {
   const f = flowsOf({ ...r, status: isPending(r) ? 'paid' : r.status });
@@ -161,6 +179,7 @@ export default function RecordDetail({ id }) {
         );
       })() : null}
       {r.type === 'expense' ? <ItemsCard r={r} /> : null}
+      {r.abroad ? <AbroadCard r={r} /> : null}
       {r.refundOf && data.records[r.refundOf] && !data.records[r.refundOf].deleted ? (
         <Card pad={0} style={{ paddingHorizontal: 16 }}>
           <Row first label="Refund for" value={displayName(data.records[r.refundOf], data)} sub={`Comes off ${((data.categories[r.refundCat] || {}).name) || 'that category'}, not counted as income`} onPress={() => nav.push('record', { id: r.refundOf })} />

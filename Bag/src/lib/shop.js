@@ -157,3 +157,30 @@ export function crossShop(data, limit = 5) {
     .sort((a, b) => (b.at[b.at.length - 1].price - b.at[0].price) - (a.at[a.at.length - 1].price - a.at[0].price))
     .slice(0, limit);
 }
+
+// 2.7: price watch. Items you've typed in more than once whose latest price
+// is higher than the first time you paid for them (by 5% and 20c or more),
+// with where it was cheapest last.
+// [{ name, now, was, wasDate, diff, pct, cheapest: { shop, price } | null }]
+export function priceWatch(data, { limit = 4 } = {}) {
+  const m = {};
+  spends(data).forEach((r) => {
+    if (r.status === 'pending' || r.status === 'skipped') return;
+    (r.items || []).forEach((it) => {
+      const k = key(it.name);
+      const p = Number(it.price) || 0;
+      if (!k || p <= 0) return;
+      (m[k] || (m[k] = { name: it.name, seen: [] })).seen.push({ price: p, date: r.date, shop: r.shop ? r.shop.name : '' });
+    });
+  });
+  const cross = crossShop(data, 200);
+  return Object.values(m).filter((e) => e.seen.length > 1).map((e) => {
+    e.seen.sort((a, b) => (a.date < b.date ? -1 : 1));
+    const first = e.seen[0];
+    const last = e.seen[e.seen.length - 1];
+    const diff = round2(last.price - first.price);
+    const c = cross.find((x) => key(x.name) === key(e.name));
+    const cheapest = c && c.at[0] && key(c.at[0].shop) !== key(last.shop) && c.at[0].price < last.price ? { shop: c.at[0].shop, price: c.at[0].price } : null;
+    return { name: last.name || e.name, now: last.price, was: first.price, wasDate: first.date, diff, pct: first.price ? Math.round((diff / first.price) * 100) : 0, cheapest };
+  }).filter((x) => x.diff >= 0.2 && x.pct >= 5).sort((a, b) => b.pct - a.pct).slice(0, limit);
+}

@@ -8,6 +8,7 @@ import { ScreenBack, T } from './kit';
 import Svg, { Circle, Defs, Path, RadialGradient, Stop } from 'react-native-svg';
 import { useApp } from '../state/store';
 import { DRAW, lookById } from './looks';
+import { World } from './worlds';
 
 const native = Platform.OS !== 'web';
 
@@ -302,46 +303,16 @@ export function Lights({ alive }) {
   );
 }
 
-export function Backdrop() {
+// 2.7: the world behind the screen (see worlds.js). It only moves on the
+// screen you're looking at, and rests with Reduce motion. Settings › Look ›
+// Moving worlds off leaves the plain colour.
+export function Backdrop({ world = 'sea' }) {
   const app = useApp();
   const shown = useShown();
-  // Coins only move on the screen you're looking at.
   const alive = useAlive() && shown !== 0;
   const th = app.theme;
-  const look = lookById(app.data.lookNow);
-  const items = useMemo(() => {
-    const out = [];
-    const n = 9;
-    for (let i = 0; i < n; i++) {
-      const left = i % 2 === 0;
-      const size = 14 + ((i * 7) % 14);
-      const coin = i % 3 !== 1 || !look.draw.length;
-      out.push({
-        key: `${look.id}-${i}`,
-        // Half off the edge, so they never sit over a row or a number.
-        x: left ? -size * 0.45 + ((i * 5) % 6) : W - size * 0.55 - ((i * 5) % 6),
-        size,
-        coin,
-        sym: look.sym,
-        d: DRAW[look.draw[i % look.draw.length]] || DRAW.coin,
-        color: coin ? (th.mode === 'dark' ? '#C9A257' : '#B7863A') : th.mode === 'dark' ? '#9FB0C3' : '#6B7888',
-        op: th.mode === 'dark' ? 0.26 + ((i * 3) % 5) * 0.03 : 0.2 + ((i * 3) % 5) * 0.03,
-        dur: 22000 + ((i * 3779) % 14000),
-        sway: 2400 + ((i * 911) % 2400),
-        start: ((i * 0.137) % 1),
-        mode: th.mode,
-      });
-    }
-    return out;
-  }, [look.id, th.mode]);
-  if (app.data.backdrop === false) return <View pointerEvents="none" style={StyleSheet.absoluteFill}><Lights alive={alive} /></View>;
-  return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      <Lights alive={alive} />
-      {th.orbs ? null : <View style={{ position: 'absolute', top: -170, right: -150, width: 320, height: 320, borderRadius: 160, backgroundColor: look.glow[0], opacity: th.mode === 'dark' ? 0.05 : 0.045 }} />}
-      {items.map((it) => <Floater key={`${it.key}-${alive ? 'a' : 'c'}`} item={it} alive={alive} />)}
-    </View>
-  );
+  if (app.data.worlds === false) return null;
+  return <World name={world} dark={th.mode === 'dark'} on={alive} ground={th.bg} />;
 }
 
 ScreenBack.C = Backdrop;

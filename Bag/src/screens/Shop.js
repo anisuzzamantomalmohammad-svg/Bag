@@ -8,8 +8,9 @@ import { catColor } from '../lib/look';
 import { fmtShort, today } from '../lib/dates';
 import { cleanAmount, fmt, parseAmount, round2 } from '../lib/money';
 import { live } from '../lib/ledger';
-import { crossShop, itemNames, itemsTotal, lastPrice, lastShopItems, lineTotal, nearShops, parseList, priceChanges, recentShops, shopTotals } from '../lib/shop';
-import { hereNow } from '../lib/where';
+import { crossShop, priceWatch, itemNames, itemsTotal, lastPrice, lastShopItems, lineTotal, nearShops, parseList, priceChanges, recentShops, shopTotals } from '../lib/shop';
+import { hereNow, osmNear, whyNoPlace } from '../lib/where';
+import { metres } from '../lib/shop';
 
 const m2 = (n) => fmt(n, { decimals: 2 });
 const visitsLabel = (data, name) => {
@@ -27,17 +28,29 @@ export function ShopSheet({ p, done }) {
   const [typed, setTyped] = useState('');
   const [here, setHere] = useState(null);
   const [looking, setLooking] = useState(false);
-  const [noLoc, setNoLoc] = useState(false);
+  const [noLoc, setNoLoc] = useState(null); // 'off' | 'slow'
+  const [osm, setOsm] = useState(null); // null: not looked, []: none
   const shops = useMemo(() => recentShops(data), [data.records]);
   const near = useMemo(() => nearShops(shops, here), [shops, here]);
   const q = typed.trim().toLowerCase();
   const list = q ? shops.filter((s) => s.name.toLowerCase().includes(q)) : shops.slice(0, 8);
-  const pick = (s) => { p.onPick && p.onPick(s); done(); };
+  // 2.7: a place picked while Bag knows where you are keeps that spot, so
+  // "Near you" finds it next time.
+  const pick = (s) => {
+    const withSpot = s && !Number.isFinite(s.lat) && here ? { ...s, lat: here.lat, lng: here.lng } : s;
+    p.onPick && p.onPick(withSpot);
+    done();
+  };
   const lookNear = async () => {
     setLooking(true);
-    const h = await hereNow({ ask: true });
+    setNoLoc(null);
+    const h = await hereNow({ ask: true, timeout: 10000 });
     setLooking(false);
-    if (h) setHere(h); else setNoLoc(true);
+    if (!h) { setNoLoc(await whyNoPlace()); return; }
+    setHere(h);
+    const mine = new Set(shops.map((x) => x.name.toLowerCase()));
+    const found = await osmNear(h, { radius: 300, timeout: 5000 });
+    setOsm(found.filter((x) => !mine.has(x.name.toLowerCase())).map((x) => ({ ...x, away: metres(h, x) })).sort((a, b) => a.away - b.away));
   };
   const catOf = (s) => (s.categoryId && data.categories[s.categoryId] && !data.categories[s.categoryId].deleted ? data.categories[s.categoryId] : null);
   const shopRow = (s, i, sub) => {
@@ -54,16 +67,29 @@ export function ShopSheet({ p, done }) {
         <Button label={`Use “${typed.trim()}”${here ? ' · save it here' : ''}`} icon="map-pin" kind="secondary" onPress={() => pick({ name: typed.trim(), ...(here ? { lat: here.lat, lng: here.lng } : {}) })} />
       ) : null}
       {here ? (
-        near.length ? (
-          <View>
-            <T size={12} color={th.faint} style={{ marginLeft: 4, marginBottom: 2 }}>Near you</T>
-            {near.slice(0, 4).map((s, i) => shopRow(s, i, `${s.away < 1000 ? `${s.away} m` : `${round2(s.away / 1000)} km`} away · ${s.count} ${s.count === 1 ? 'visit' : 'visits'}`))}
-          </View>
-        ) : <T size={13} color={th.faint} center>None of your places are close. Type the name and Bag saves it here.</T>
+        <View>
+          {near.length ? (
+            <View>
+              <T size={12} color={th.faint} style={{ marginLeft: 4, marginBottom: 2 }}>Your places near you</T>
+              {near.slice(0, 4).map((s, i) => shopRow(s, i, `${s.away < 1000 ? `${s.away} m` : `${round2(s.away / 1000)} km`} away · ${s.count} ${s.count === 1 ? 'visit' : 'visits'}`))}
+            </View>
+          ) : null}
+          {osm && osm.length ? (
+            <View style={{ marginTop: near.length ? 8 : 0 }}>
+              <T size={12} color={th.faint} style={{ marginLeft: 4, marginBottom: 2 }}>Shops nearby</T>
+              {osm.slice(0, 6).map((s, i) => (
+                <Row key={`osm${s.name}`} first={i === 0} label={`📍 ${s.name}`} sub={`${s.away} m away${s.kind ? ` · ${s.kind.replace(/_/g, ' ')}` : ''}`} chevron={false}
+                  onPress={() => pick({ name: s.name, lat: s.lat, lng: s.lng })} />
+              ))}
+            </View>
+          ) : null}
+          {!near.length && osm && !osm.length ? <T size={13} color={th.faint} center>Nothing found close by. Type the name and Bag saves it here.</T> : null}
+          {!near.length && !osm ? <T size={13} color={th.faint} center>Looking for shops nearby…</T> : null}
+        </View>
       ) : (
-        <Pressable onPress={lookNear} accessibilityRole="button" style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 14, backgroundColor: th.soft }}>
+        <Pressable onPress={lookNear} accessibilityRole="button" style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 14, backgroundColor: th.soft, paddingHorizontal: 12 }}>
           <Icon name="navigation" size={15} color={th.link || th.accent} />
-          <T size={14} weight="medium" color={th.link || th.accent}>{looking ? 'Looking…' : noLoc ? 'Location is off for Bag' : 'Near you'}</T>
+          <T size={14} weight="medium" color={th.link || th.accent} center>{looking ? 'Looking…' : noLoc === 'off' ? 'Location is off for Bag · tap to ask again' : noLoc === 'slow' ? "Couldn't get a fix · tap to try again" : 'Near you'}</T>
         </Pressable>
       )}
       {list.length ? (
@@ -212,6 +238,31 @@ export function ItemsCard({ r }) {
         </Card>
       ) : null}
     </>
+  );
+}
+
+/* ------------------------------ Price watch ------------------------------ */
+// 2.7: things you buy often that cost more now, from the items you type in.
+export function PriceWatchCard() {
+  const app = useApp();
+  const th = useTheme();
+  const { data, money } = app;
+  const list = useMemo(() => priceWatch(data), [data.records]);
+  if (!list.length) return null;
+  return (
+    <Card style={{ gap: 6, borderWidth: 1, borderColor: th.warnBorder }}>
+      <T size={11} weight="semi" color={th.faint} style={{ letterSpacing: 1.4 }}>PRICE WATCH</T>
+      {list.map((x) => (
+        <View key={x.name} style={{ paddingVertical: 4 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+            <T size={14} weight="medium">{x.name}</T>
+            <T size={14} weight="semi" color={th.out}>▲ {money(x.diff)} <T size={12} color={th.faint}>({x.pct}%)</T></T>
+          </View>
+          <T size={12} color={th.faint}>{money(x.now)} now, {money(x.was)} on {fmtShort(x.wasDate)}{x.cheapest ? ` · ${money(x.cheapest.price)} last time at ${x.cheapest.shop}` : ''}</T>
+        </View>
+      ))}
+      <T size={11.5} color={th.faint}>From the items you've typed into your spends.</T>
+    </Card>
   );
 }
 

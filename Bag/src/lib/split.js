@@ -135,3 +135,34 @@ export function splitOver(data, { flows = allFlows(data), now = todayYmd() } = {
   if (s.needs > s.target.needs + 0.5) return { key: 'needs', name: 'Needs', spent: s.needs, target: s.target.needs, week: wk.from };
   return null;
 }
+
+// 2.7: one month or pay week, k steps back from now (0 = this one).
+// { from, to, upTo, label, current }
+export function splitPeriod(data, per, k = 0, now = todayYmd()) {
+  if (per === 'week') {
+    const wk = splitWeek(data, addDays(now, -7 * k));
+    const fmt = (s) => { const d = parseYmd(s); return `${d.getDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()]}`; };
+    return { from: wk.from, to: wk.to, upTo: wk.to > now ? now : wk.to, label: `${fmt(wk.from)} to ${fmt(wk.to)}`, current: k === 0 };
+  }
+  const from = addMonths(`${now.slice(0, 7)}-01`, -k);
+  const to = lastDayOfMonth(from.slice(0, 7));
+  const names = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  return { from, to, upTo: to > now ? now : to, label: names[parseYmd(from).getMonth()], current: k === 0 };
+}
+
+// The records behind one part of the split in a stretch, newest first.
+// key: needs | wants | savings.
+export function splitRecords(data, key, from, to) {
+  const jarIds = new Set(jars(data).map((a) => a.id));
+  const want = key === 'needs' ? 'need' : key === 'wants' ? 'want' : 'save';
+  const out = [];
+  live(data.records).forEach((r) => {
+    if (r.status === 'pending' || r.status === 'scheduled' || r.status === 'skipped') return;
+    if (r.type === 'expense' && r.date >= from && r.date <= to && !jarIds.has(r.accountId) && bucketOf(data.categories[r.categoryId]) === want) out.push(r);
+    if (key === 'savings') {
+      if (r.type === 'transfer' && r.date >= from && r.date <= to && (jarIds.has(r.toAccountId) || jarIds.has(r.accountId)) && !(jarIds.has(r.toAccountId) && jarIds.has(r.accountId))) out.push(r);
+      if (r.type === 'iowe' && Array.isArray(r.payments) && r.payments.some((p) => p && !p.deleted && p.date >= from && p.date <= to)) out.push(r);
+    }
+  });
+  return out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : (b.createdAt || 0) - (a.createdAt || 0)));
+}

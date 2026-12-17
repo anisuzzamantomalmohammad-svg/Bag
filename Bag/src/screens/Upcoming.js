@@ -11,7 +11,9 @@ import { Amount, Bubble, Button, Card, DaysRing, Empty, Icon, Row, Squish, T, us
 import { TabTint } from '../ui/parts';
 import { Section, comingRow, showComing } from './Home';
 import { comingUp, daysUntil, displayName, dueToAsk, itemEffect, itemRecord, live } from '../lib/ledger';
-import { forecast, isJar } from '../lib/plan';
+import { forecast, isJar, perDay, wantDays } from '../lib/plan';
+import { bucketOf } from '../lib/split';
+import { Weather } from '../ui/weather';
 import { feel } from '../lib/feel';
 import { describe, nextDate, nextDates } from '../lib/repeats';
 import { DAY_NAMES, MONTHS_LONG, addDays, addMonths, fmtShort, lastDayOfMonth, parseYmd, today, ymd } from '../lib/dates';
@@ -210,15 +212,34 @@ export default function Upcoming({ nonce, day: startDay, filter: startFilter }) 
   const subsYear = subs.reduce((t, x) => t + x.year, 0);
   const repCount = live(data.repeats).length;
 
+  // 2.7: no-spend days, a star on each past day with no wants (subscriptions
+  // don't break a star).
+  const noSpend = useMemo(() => {
+    const wants = wantDays(data, `${month}-01`, lastDayOfMonth(month), flows);
+    const out = new Set();
+    cells.forEach((d) => { if (d && d < now && d >= first && !wants.has(d)) out.add(d); });
+    return out;
+  }, [flows, month, first, data.categories]);
+  // Water in each day: that night's balance against the month's highest.
+  const top = useMemo(() => {
+    let mx = 1;
+    cells.forEach((d) => { const x = d && (past[d] || (fc && fc.days[d])); if (x && x.end > mx) mx = x.end; });
+    return mx;
+  }, [past, fc, month]);
+  const hide = !!data.hideAmounts;
+  const short = (v) => (hide ? '•••' : Math.round(v).toLocaleString('en-NZ'));
+  const pd = useMemo(() => perDay(data, { flows, homePerUnit, now }), [flows, data.paydays, data.records, data.repeats, data.margin]);
+
   return (
     <View style={{ flex: 1, backgroundColor: th.bg }}>
       <TabTint tab="Upcoming" />
-      <Backdrop />
+      <Backdrop world={'dawn'} />
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 20, paddingRight: 12, paddingTop: insets.top + 10, paddingBottom: 6 }}>
         <T size={28} serif style={{ flex: 1 }}>Upcoming</T>
       </View>
       <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 120 + insets.bottom }}>
-        <Card pad={12} style={{ marginTop: 6 }}>
+        {fc ? <Weather fc={fc} perDay={pd} now={now} money={money} onDay={(d) => (d === now ? null : dayCalc(d))} /> : null}
+        <Card pad={12} style={{ marginTop: 10 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
             <Pressable onPress={() => { if (canBack) { feel.tap(); setMonth(addMonths(`${month}-01`, -1).slice(0, 7)); } }} accessibilityRole="button" accessibilityLabel="Previous month" hitSlop={6} style={{ width: 44, height: 40, alignItems: 'center', justifyContent: 'center', opacity: canBack ? 1 : 0.3 }}>
               <Icon name="chevron-left" size={22} color={th.muted} />
@@ -228,7 +249,7 @@ export default function Upcoming({ nonce, day: startDay, filter: startFilter }) 
               <Icon name="chevron-right" size={22} color={th.muted} />
             </Pressable>
           </View>
-          {fc ? <T size={11.5} color={th.faint} center style={{ marginBottom: 6 }}>{fc.account.name} at the end of each day · tap a day</T> : null}
+          {fc ? <T size={11.5} color={th.faint} center style={{ marginBottom: 6 }}>{fc.account.name} at the end of each day · the water is that night's balance</T> : null}
           <View style={{ flexDirection: 'row' }}>
             {names.map((n, i) => <T key={i} size={11} color={th.faint} center style={{ flex: 1 }}>{n}</T>)}
           </View>
@@ -244,10 +265,12 @@ export default function Upcoming({ nonce, day: startDay, filter: startFilter }) 
                 const kinds = pd ? pd.kinds.slice(0, 3) : x ? [...new Set(x.items.map((it) => it.kind))].slice(0, 3) : [];
                 return (
                   <Pressable key={d} onPress={() => { if (pd) { feel.tap(); pastDay(d); } else if (x) { feel.tap(); dayCalc(d); } }} accessibilityRole="button" accessibilityLabel={`${fmtShort(d, { weekday: true })}${x ? `, ${money(x.end)} at the end of the day${real ? '' : ', a guess'}` : ''}`}
-                    style={{ flex: 1, alignItems: 'center', paddingTop: 5, paddingBottom: 4, borderRadius: 10, gap: 1, borderWidth: isToday ? 1.5 : 0, borderColor: th.chipOn, backgroundColor: neg ? alpha(th.out, 0.12) : pd ? th.soft : 'transparent', opacity: d < now && !pd ? 0.35 : 1 }}>
+                    style={{ flex: 1, alignItems: 'center', paddingTop: 5, paddingBottom: 4, borderRadius: 10, gap: 1, overflow: 'hidden', borderWidth: isToday ? 1.5 : 0, borderColor: th.chipOn, backgroundColor: th.mode === 'dark' ? 'rgba(16,24,52,0.5)' : alpha(th.ink, 0.04), opacity: d < now && !pd ? 0.35 : 1 }}>
+                    {x ? <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: `${Math.round(Math.max(6, Math.min(100, (Math.max(0, x.end) / top) * 100)))}%`, backgroundColor: neg ? alpha(th.out, 0.35) : alpha(th.lineA || th.accent, real ? 0.22 : 0.38), borderTopWidth: 1, borderTopColor: neg ? alpha(th.out, 0.6) : alpha(th.lineA || th.accent, 0.55) }} /> : null}
+                    {noSpend.has(d) ? <T size={8.5} color={th.gold} style={{ position: 'absolute', right: 3, top: 1 }}>★</T> : null}
                     <T size={13} weight={isToday ? 'semi' : 'regular'} color={pd ? th.muted : th.ink}>{parseYmd(d).getDate()}</T>
-                    {x && real ? <T size={isToday ? 10 : 9.5} weight={isToday || neg ? 'semi' : 'regular'} color={neg ? th.out : isToday ? th.ink : th.muted} numberOfLines={1}>{Math.round(x.end).toLocaleString('en-NZ')}</T>
-                      : <T size={9.5} weight={neg ? 'semi' : 'regular'} color={neg ? th.out : th.faint} numberOfLines={1} style={{ fontStyle: 'italic' }}>{x ? `≈${Math.round(x.end).toLocaleString('en-NZ')}` : ' '}</T>}
+                    {x && real ? <T size={isToday ? 10 : 9.5} weight={isToday || neg ? 'semi' : 'regular'} color={neg ? th.out : isToday ? th.ink : th.muted} numberOfLines={1}>{short(x.end)}</T>
+                      : <T size={9.5} weight={neg ? 'semi' : 'regular'} color={neg ? th.out : th.faint} numberOfLines={1} style={{ fontStyle: 'italic' }}>{x ? `≈${short(x.end)}` : ' '}</T>}
                     <View style={{ flexDirection: 'row', gap: 2, height: 4 }}>
                       {kinds.map((k) => <View key={k} style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: dotColor(k) }} />)}
                     </View>
@@ -257,7 +280,8 @@ export default function Upcoming({ nonce, day: startDay, filter: startFilter }) 
             </View>
           ))}
           <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 14, marginTop: 8, flexWrap: 'wrap' }}>
-            {fc ? <T size={11} color={th.faint}><T size={11} weight="semi">{Math.round(fc.start).toLocaleString('en-NZ')}</T> real · <T size={11} color={th.faint} style={{ fontStyle: 'italic' }}>≈ guess</T></T> : null}
+            {fc ? <T size={11} color={th.faint}><T size={11} weight="semi">{short(fc.start)}</T> real · <T size={11} color={th.faint} style={{ fontStyle: 'italic' }}>≈ guess</T></T> : null}
+            {noSpend.size ? <T size={11} color={th.faint}><T size={11} color={th.gold}>★</T> {noSpend.size} no-spend {noSpend.size === 1 ? 'day' : 'days'}</T> : null}
             {[['out', 'out'], ['in', 'in'], ['gold', 'jar']].map(([k, l]) => (
               <View key={k} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
                 <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: dotColor(k) }} />

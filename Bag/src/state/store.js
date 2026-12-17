@@ -8,7 +8,7 @@ import { feel, setFeel } from '../lib/feel';
 import { lookById, pickLook } from '../ui/looks';
 import { accountKind, catColor } from '../lib/look';
 import { currencyDecimals } from '../data/currencies';
-import { resolveTheme } from '../theme/palettes';
+import { resolveTheme, withGlass } from '../theme/palettes';
 import { lookMode, pickColour } from '../lib/look26';
 import { newId, repeatRecordId } from '../lib/ids';
 import { addDays, daysBetween, today as todayYmd } from '../lib/dates';
@@ -117,6 +117,13 @@ export const DEFAULTS = {
   addOpen: 'remember', // Add: 'quick' | 'details' | 'remember'
   guessPlace: true,
   startedAt: null,
+  // 2.7, this phone only
+  glass: 'strong', // strong | clear
+  hideAmounts: false,
+  worlds: true, // the moving world behind each screen
+  storySeen: null, // the month whose story you've seen
+  // 2.7, synced
+  ritual: {}, // pay record id -> { stepId: record id or true }
 };
 
 function initialData() {
@@ -968,16 +975,19 @@ export function AppProvider({ children }) {
     return () => clearInterval(h);
   }, [dayNight]);
   const mode = lookMode(data ? data.themeMode : 'auto', scheme, new Date(clock * 0 + Date.now()));
-  const theme = useMemo(() => ({ ...resolveTheme({ mode, accent: data ? data.accent : 'slate', money: data ? data.moneyColours : 'greenRed', textSize: data ? data.textSize : 1, darkSet: data ? data.darkSet : 'glass', lightSet: data ? data.lightSet : 'sky' }), font: (data && data.font) || 'fraunces' }), [mode, data && data.accent, data && data.moneyColours, data && data.textSize, data && data.darkSet, data && data.lightSet, data && data.font]);
+  const theme = useMemo(() => ({ ...withGlass(resolveTheme({ mode, accent: data ? data.accent : 'slate', money: data ? data.moneyColours : 'greenRed', textSize: data ? data.textSize : 1, darkSet: data ? data.darkSet : 'glass', lightSet: data ? data.lightSet : 'sky' }), data ? data.glass : 'strong'), font: (data && data.font) || 'fraunces' }), [mode, data && data.accent, data && data.moneyColours, data && data.textSize, data && data.darkSet, data && data.lightSet, data && data.font, data && data.glass]);
   const flows = useMemo(() => (data ? allFlows(data) : []), [data && data.records]);
 
   const nums = (data && data.numbers) || DEFAULTS.numbers;
   // Home-currency amount -> text with the person's number style.
-  const money = useCallback((n, { plus = false, currency, decimals } = {}) => {
+  const hide = !!(data && data.hideAmounts);
+  const money = useCallback((n, { plus = false, currency, decimals, show } = {}) => {
+    // 2.7: Hide amounts turns every amount on screen into dots.
+    if (hide && !show) return '•••';
     const cur = currency || home;
     const dp = decimals !== undefined ? decimals : cur === home ? Number(nums.decimals) : currencyDecimals(cur);
     return currency && currency !== home ? fmtMoney(n, currency, home, { decimals: dp, negative: nums.negative, plus }) : fmt(n, { decimals: dp, negative: nums.negative, plus });
-  }, [home, nums.decimals, nums.negative]);
+  }, [home, nums.decimals, nums.negative, hide]);
 
   // The same amount in the second currency, or null when it's switched off,
   // not wanted in this place (home, tiles, accounts, record, reports), or

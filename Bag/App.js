@@ -53,6 +53,10 @@ const STACK_SCREENS = {
   savings: () => require('./src/screens/Savings').default,
   whatsnew: () => require('./src/screens/WhatsNew').default,
   split: () => require('./src/screens/Split').default,
+  part: () => require('./src/screens/Split').PartScreen,
+  ask: () => require('./src/screens/Ask').default,
+  story: () => require('./src/screens/Story').default,
+  yearpdf: () => require('./src/screens/YearReport').default,
   subs: () => require('./src/screens/Extras26').SubscriptionsScreen,
   bankimport: () => require('./src/screens/Extras26').BankImportScreen,
 };
@@ -168,7 +172,9 @@ function Shell() {
     if (p.type === 'record' && p.id) push('record', { id: p.id });
     if (p.type === 'payday') setTab('Home');
     if (p.type === 'upcoming') setTab('Upcoming', p.day ? { day: p.day } : {});
-    if (p.type === 'recap') setTab('Reports', { seg: 'spending', recap: p.month });
+    if (p.type === 'recap') setTab('Reports', { seg: 'overview', recap: p.month, story: p.month });
+    if (p.type === 'repeat' && p.id) { setTab('Upcoming'); setTimeout(() => push('repeat', { id: p.id }), 150); }
+    if (p.type === 'home') setTab('Home');
     if (p.type === 'add') { setTab('Home'); setTimeout(() => push('add', {}), 150); }
     if (p.type === 'reports') setTab('Reports');
     if (p.type === 'plan') setTab('Reports', { seg: 'budgets' });

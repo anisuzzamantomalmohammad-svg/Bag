@@ -171,3 +171,23 @@ function resolveBase({ mode = 'light', accent = 'slate', money = 'greenRed', tex
     textScale: textSize,
   };
 }
+
+// 2.7: Glass strength (Settings › Look › Glass). Strong, the default, makes
+// the cards nearly solid and the grey text brighter, so everything reads
+// clearly over the moving worlds. Clear keeps the see-through 2.6 look.
+export function withGlass(t, glass = 'strong') {
+  if (glass === 'clear' || !t || !t.bg || !t.ink || !/^#/.test(t.bg)) return t;
+  const d = t.mode === 'dark';
+  const base = d ? mix(t.bg, t.ink, 0.07) : '#FFFFFF';
+  return {
+    ...t,
+    card: rgba(base, d ? 0.84 : 0.9),
+    cardBorder: rgba(t.ink, d ? 0.13 : 0.1),
+    muted: mix(t.bg, t.ink, d ? 0.9 : 0.82),
+    faint: mix(t.bg, t.ink, d ? 0.8 : 0.72),
+    faint2: mix(t.bg, t.ink, d ? 0.68 : 0.6),
+    tabBg: d ? mix(t.bg, t.ink, 0.06) : '#FFFFFF',
+    soft: d ? mix(t.bg, t.ink, 0.12) : mix(t.bg, t.ink, 0.06),
+    glassStrong: true,
+  };
+}

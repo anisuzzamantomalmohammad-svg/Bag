@@ -290,7 +290,7 @@ export default function Records({ nonce, q: startQ, counts: startCounts, from: s
   return (
     <View style={{ flex: 1, backgroundColor: th.bg }}>
       <TabTint tab="Records" />
-      <Backdrop />
+      <Backdrop world={'forest'} />
       {picked ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingTop: insets.top + 10, paddingBottom: 6, gap: 8 }}>
           <RoundIcon name="x" label="Stop selecting" onPress={exitSelect} />
@@ -301,6 +301,7 @@ export default function Records({ nonce, q: startQ, counts: startCounts, from: s
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 20, paddingRight: 10, paddingTop: insets.top + 10, paddingBottom: 6 }}>
         <T size={26} serif style={{ flex: 1 }}>Records</T>
         {wholeMonth ? <RoundIcon name="calendar" on={cal} label={cal ? 'Hide the month calendar' : 'Show the month calendar'} onPress={() => setCal(!cal)} /> : null}
+        <RoundIcon name="message-circle" label="Ask Bag" onPress={() => nav.push('ask')} />
         <RoundIcon name={searching ? 'x' : 'search'} label={searching ? 'Close search' : 'Search'} onPress={() => { setSearching(!searching); if (searching) setQ(''); }} />
         <RoundIcon name="sliders" on={filterOpen || !!active} label={active ? `Filter, ${active} on` : 'Filter'} onPress={() => setFilterOpen(!filterOpen)} />
       </View>

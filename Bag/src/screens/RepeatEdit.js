@@ -52,6 +52,8 @@ export default function RepeatEdit({ id, draftRule, start: draftStart, type: dra
   const [amountMode, setAmountMode] = useState(src.amountMode || 'same');
   const [paused, setPaused] = useState(!!(rep && rep.paused));
   const [amount, setAmount] = useState(rep ? String(t.amount || '') : '');
+  // 2.7: a free trial: Bag reminds you 2 days before it starts charging.
+  const [trialEnds, setTrialEnds] = useState((rep && rep.trialEnds) || null);
 
   if (id && (!rep || rep.deleted)) return <Screen title="Repeat"><Card><T color={th.muted}>This repeat was stopped.</T></Card></Screen>;
 
@@ -74,7 +76,7 @@ export default function RepeatEdit({ id, draftRule, start: draftStart, type: dra
     if (!rep) { onDone && onDone(rule); nav.pop(); return; }
     const a = parseAmount(amount);
     const template = a > 0 ? { ...t, amount: a } : t;
-    app.saveRepeat({ ...rep, ...rule, paused, template });
+    app.saveRepeat({ ...rep, ...rule, paused, template, trialEnds: trialEnds || null });
     app.showToast(paused ? 'Repeat paused' : 'Repeat saved');
     nav.pop();
   };
@@ -153,6 +155,10 @@ export default function RepeatEdit({ id, draftRule, start: draftStart, type: dra
         {rep ? <Row label="Amount" right={<Field value={amount} onChangeText={setAmount} keyboardType="decimal-pad" inputStyle={{ minHeight: 40, minWidth: 110, textAlign: 'right', paddingHorizontal: 0, backgroundColor: 'transparent' }} accessibilityLabel="Amount" />} /> : null}
         {rep && amountMode === 'last' ? <Row label="Last paid" value={app.money(lastAmount(data, rep), { currency: t.currency })} /> : null}
         {rep ? <Row label="Pause" sub="Nothing new is made while it's paused" right={<Toggle value={paused} onChange={setPaused} label="Pause" />} /> : null}
+        {rep && t.type === 'expense' ? (
+          <Row label="Free trial" sub={trialEnds ? `Ends ${fmtDate(trialEnds, { weekday: true })}. Bag reminds you 2 days before.` : 'Get a reminder 2 days before it starts charging'}
+            right={<Toggle value={!!trialEnds} onChange={(v) => (v ? nav.openSheet('date', { value: rep.start > today() ? rep.start : addDays(today(), 7), title: 'Trial ends on', onPick: (d) => d && setTrialEnds(d) }) : setTrialEnds(null))} label="Free trial" />} />
+        ) : null}
       </Card>
 
       <Card>

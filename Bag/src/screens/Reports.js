@@ -5,7 +5,7 @@
 // Spending: where did it go? The donut, every category with vs before and
 // vs average, which weekdays cost most, tags.
 // Budgets: am I on plan? Savings: what have I put away?
-import { ShopsCard } from './Shop';
+import { PriceWatchCard, ShopsCard } from './Shop';
 import { SubsCard, YearRecapCard } from './Extras26';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, ScrollView, StyleSheet, View } from 'react-native';
@@ -19,12 +19,14 @@ import { Amount, Balance, Bubble, Button, Card, Chip, F, Icon, Row, Seg, Squish,
 import { TabTint } from '../ui/parts';
 import { Budgets, Goals } from './Plan';
 import { alpha, catColor, tint } from '../lib/look';
-import { accountBalance, balanceAtMonthEnds, categoryTotals, compareStretch, live, liveRecords, moneyLines, monthlySeries, openingHome, totalBalance, upcomingUntil, weeklySeries } from '../lib/ledger';
+import { accountBalance, balanceAtMonthEnds, categoryTotals, compareStretch, displayName, itemEffect, itemRecord, live, liveRecords, moneyLines, monthlySeries, openingHome, totalBalance, upcomingUntil, weeklySeries } from '../lib/ledger';
 import { MONTHS, addDays, addMonths, fmtDate, fmtShort, lastDayOfMonth, monthLabel, parseYmd, periodOf, today } from '../lib/dates';
 import { fmtApprox, round2 } from '../lib/money';
 import { jars, monthRecap, savedIn, savedLine, stretchStats } from '../lib/plan';
 import { splitOf } from '../lib/split';
 import { Appear, Backdrop, Tilt, useShown } from '../ui/live';
+import { BalloonScene, Bridge, CityScene, JarScene } from '../ui/scenes';
+import { abroadSummary } from '../lib/abroad';
 
 const short = (s) => { const d = parseYmd(s); return `${d.getDate()} ${MONTHS[d.getMonth()]}`; };
 
@@ -64,7 +66,7 @@ function RecapCard({ month, onClose, onSee }) {
   );
 }
 
-export default function Reports({ nonce, seg: startSeg, recap: startRecap }) {
+export default function Reports({ nonce, seg: startSeg, recap: startRecap, story: openStory }) {
   const app = useApp();
   const nav = useNav();
   const th = useTheme();
@@ -76,9 +78,10 @@ export default function Reports({ nonce, seg: startSeg, recap: startRecap }) {
   const [showIncome, setShowIncome] = useState(false);
   const [tab, setTab] = useState(startSeg || 'overview');
   const [recap, setRecap] = useState(startRecap || null);
-  useEffect(() => { if (nonce && startSeg) setTab(startSeg); if (nonce) setRecap(startRecap || null); }, [nonce]);
+  useEffect(() => { if (nonce && startSeg) setTab(startSeg); if (nonce) setRecap(startRecap || null); if (nonce && openStory) setTimeout(() => nav.push('story', { month: openStory }), 300); }, [nonce]);
   const now = today();
   const ws = data.weekStart === 0 ? 0 : data.weekStart || 1;
+  const lastMonth = addMonths(`${now.slice(0, 7)}-01`, -1).slice(0, 7);
 
   const first = useMemo(() => {
     let min = now;
@@ -195,6 +198,31 @@ export default function Reports({ nonce, seg: startSeg, recap: startRecap }) {
 
   const balances = useMemo(() => (allTime ? balanceAtMonthEnds(data, `${first.slice(0, 7)}-01`, now, { flows, homePerUnit: app.homePerUnit }) : []), [allTime, flows]);
 
+  // 2.7: the spending city, one building per day of a week or month.
+  const cityDays = useMemo(() => {
+    if (allTime || view === 'yearly' || !pFrom) return null;
+    const end = point.to;
+    const byDay = {};
+    flows.forEach((f) => {
+      if (f.count !== 'expense' || f.date < pFrom || f.date > pTo) return;
+      const x = byDay[f.date] || (byDay[f.date] = { v: 0, n: 0 });
+      x.v -= f.home;
+      x.n += 1;
+    });
+    const bills = {};
+    if (end > now) upcomingUntil(data, end, now).items.forEach((it) => { const e = itemEffect(it); if (e < 0 && it.date > now) (bills[it.date] = bills[it.date] || []).push({ name: displayName(itemRecord(it), data) || 'Bill', amount: -e }); });
+    const days = [];
+    for (let d = pFrom; d <= end; d = addDays(d, 1)) {
+      const fut = d > now;
+      const b = bills[d] || [];
+      days.push({ date: d, v: round2(fut ? b.reduce((t, x) => t + x.amount, 0) : (byDay[d] || {}).v || 0), n: fut ? 0 : (byDay[d] || {}).n || 0, future: fut, today: d === now, bills: b, label: view === 'weekly' ? ['S', 'M', 'T', 'W', 'T', 'F', 'S'][parseYmd(d).getDay()] + parseYmd(d).getDate() : String(parseYmd(d).getDate()) });
+      if (days.length > 31) break;
+    }
+    const past = days.filter((x) => !x.future);
+    const avg = past.length ? round2(past.reduce((t, x) => t + x.v, 0) / past.length) : 0;
+    return { days, avg, over: past.filter((x) => x.v > avg).length };
+  }, [allTime, view, pFrom, pTo, point.to, flows, data.repeats, data.records]);
+
   const setView = (v) => { setSel(null); app.update({ reportsView: v }); };
   // The gold savings curve under the two lines, only once the jars have been used.
   const savedPts = useMemo(() => {
@@ -234,11 +262,25 @@ export default function Reports({ nonce, seg: startSeg, recap: startRecap }) {
   const head = (t) => <T size={11} weight="semi" color={th.faint} style={{ letterSpacing: 1.4, marginTop: 4 }}>{t}</T>;
 
   // Overview: how the period went.
+  // 2.7: what you kept as a balloon. Sandbags are the two biggest spends.
+  const outCats = useMemo(() => categoryTotals(data, pFrom, pTo, 'expense', flows).slice(0, 2), [pFrom, pTo, flows]);
+  const balloonOthers = useMemo(() => {
+    const out = [];
+    const prev = idx > 0 ? series[idx - 1] : null;
+    if (prev && !prev.all) out.push({ v: round2(prev.income - prev.expense), label: `${prev.label.split(' ')[0]} ${app.money(round2(prev.income - prev.expense), { decimals: 0, plus: prev.income > prev.expense })}` });
+    const full = series.filter((x) => !x.partial && !x.all && x.key !== point.key);
+    if (full.length > 1) { const a = round2(full.reduce((t, x) => t + x.income - x.expense, 0) / full.length); out.push({ v: a, label: `avg ${app.money(a, { decimals: 0, plus: a > 0 })}` }); }
+    return out;
+  }, [series, idx, app.money]);
   const keptCard = (
     <Appear>
       <Card style={{ alignItems: 'center', gap: 2 }}>
         <T size={11} weight="semi" color={th.faint} style={{ letterSpacing: 1.4 }}>{net >= 0 ? `KEPT THIS ${unit.toUpperCase()}` : `OVERSPENT THIS ${unit.toUpperCase()}`}</T>
         <T serif size={36} color={net >= 0 ? th.in : th.out}>{app.money(net, { plus: net > 0 })}</T>
+        <View style={{ alignSelf: 'stretch', marginTop: 6 }}>
+          <BalloonScene kept={net} others={balloonOthers} bags={outCats.map((c) => app.money(c.total, { decimals: 0 }))} money={app.money} />
+        </View>
+        {outCats.length ? <T size={12} color={th.faint} center style={{ marginTop: 4 }}>Sandbags: {outCats.map((c) => (data.categories[c.categoryId] || {}).name || 'Other').join(' and ')}</T> : null}
         <T size={12} color={th.faint} center>in − out{savedPts && savedPts.saved ? ` · ${app.money(savedPts.saved, { decimals: 0 })} also went into the jars` : ''}{!allTime && sum.start ? ` · carried in ${app.money(sum.start, { decimals: 0 })}` : ''}</T>
       </Card>
     </Appear>
@@ -331,7 +373,7 @@ export default function Reports({ nonce, seg: startSeg, recap: startRecap }) {
   );
   const statsCard = stats ? (
     <Card pad={0} style={{ paddingHorizontal: 16 }}>
-      <Row first label="No-spend days" value={`${stats.noSpend} of ${stats.days}`} chevron={false} minHeight={46} />
+      <Row first label="No-spend days" sub="Nothing spent on wants" value={`${stats.noSpend} of ${stats.days}`} chevron={false} minHeight={46} />
       <Row label="Everyday spending" sub="Leaves out repeats like rent" value={`≈ ${app.money(stats.everyday, { decimals: 0 })} a day`} chevron={false} minHeight={46} />
       {splitNow && splitNow.pay > 0 ? <Row label="Your split" sub={`needs / wants / saved, aim ${splitNow.aim.needs}/${splitNow.aim.wants}/${splitNow.aim.savings}`} value={`${splitNow.pct.needs} / ${splitNow.pct.wants} / ${splitNow.pct.savings}`} onPress={() => setTab('budgets')} minHeight={46} /> : null}
     </Card>
@@ -340,12 +382,23 @@ export default function Reports({ nonce, seg: startSeg, recap: startRecap }) {
   return (
     <View style={{ flex: 1, backgroundColor: th.bg }}>
       <TabTint tab="Reports" />
-      <Backdrop />
+      <Backdrop world={tab === 'spending' ? 'city' : tab === 'budgets' ? 'harbour' : tab === 'savings' || tab === 'goals' ? 'alps' : 'sunset'} />
       <View style={{ paddingLeft: 20, paddingTop: insets.top + 10, paddingBottom: 6 }}><T size={28} serif>Reports</T></View>
       <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 120 + insets.bottom, gap: 14 }}>
         <Seg items={[{ id: 'overview', label: 'Overview' }, { id: 'spending', label: 'Spending' }, { id: 'budgets', label: 'Budgets' }, { id: 'savings', label: 'Savings' }]} value={tab === 'goals' ? 'savings' : tab} onChange={setTab} />
         {tab === 'budgets' ? <Budgets /> : tab === 'goals' || tab === 'savings' ? <><SavingsReport /><Goals /></> : tab === 'overview' ? (
           <>
+            {/* 2.7: last month's story and the year report. */}
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <Card onPress={() => nav.push('story', { month: lastMonth })} pad={12} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <Icon name="play-circle" size={22} color={th.ink} />
+                <View style={{ flex: 1 }}><T size={13.5} weight="semi" numberOfLines={1}>{monthLabel(lastMonth, true).split(' ')[0]} story</T><T size={11.5} color={th.faint}>6 screens</T></View>
+              </Card>
+              <Card onPress={() => nav.push('yearpdf', {})} pad={12} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <Icon name="file-text" size={22} color={th.ink} />
+                <View style={{ flex: 1 }}><T size={13.5} weight="semi" numberOfLines={1}>Year report</T><T size={11.5} color={th.faint}>PDF, every record</T></View>
+              </Card>
+            </View>
             <YearRecapCard />
             {recap ? <RecapCard month={recap} onClose={() => setRecap(null)} onSee={() => { setPick(recap); setRecap(null); if (view !== 'monthly') setView('monthly'); }} /> : null}
             {periodBar}
@@ -356,6 +409,7 @@ export default function Reports({ nonce, seg: startSeg, recap: startRecap }) {
             {head(`THE ${allTime ? 'WHOLE TIME' : unit.toUpperCase()} IN ONE LINE`)}
             {oneLine}
             {statsCard}
+            <YearStars />
             {allTime && balances.length ? (
               <Card pad={0} style={{ paddingHorizontal: 16, paddingTop: 14, paddingBottom: 4 }}>
                 <T size={16} weight="semi" style={{ marginBottom: 4 }}>Balance at the end of each month</T>
@@ -373,6 +427,18 @@ export default function Reports({ nonce, seg: startSeg, recap: startRecap }) {
               <Chip label="Cash out" on={!showIncome} onPress={() => setShowIncome(false)} />
               <Chip label="Cash in" on={showIncome} onPress={() => setShowIncome(true)} />
             </View>
+            {!showIncome && cityDays ? (
+              <Appear delay={30}>
+                <Card style={{ gap: 6 }}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                    <T size={11} weight="semi" color={th.faint} style={{ letterSpacing: 1.4 }}>EACH DAY</T>
+                    <T size={12} color={th.faint}>{cityDays.over} {cityDays.over === 1 ? 'day' : 'days'} over your {app.money(cityDays.avg, { decimals: 0 })} a day</T>
+                  </View>
+                  <CityScene days={cityDays.days} avg={cityDays.avg} money={app.money} onDay={(d) => nav.openSheet('info', { title: fmtDate(d.date, { weekday: true, long: true, year: false }), rows: d.future ? (d.bills.length ? d.bills.map((b) => ({ label: b.name, value: app.money(-b.amount), tone: 'out' })) : [{ label: 'Nothing due', dim: true }]) : [{ label: 'Spent', value: app.money(-d.v), tone: 'out', bold: true }, { label: 'Spends', value: String(d.n) }], buttons: d.future ? null : [{ label: 'See the records', kind: 'secondary', onPress: () => nav.setTab('Records', { from: d.date, to: d.date }) }] })} />
+                  <T size={11.5} color={th.faint}>Pink days went over your average. Dashed outlines are bills still to come. Tap a building for its day.</T>
+                </Card>
+              </Appear>
+            ) : null}
             {slices.length ? <Appear delay={60}><Donut prev={prevCats} up={!showIncome} slices={slices} label={showIncome ? 'CASH IN' : 'CASH OUT'} money={app.money} onOpen={(k) => k !== 'other' && k !== 'none' && nav.push('category', { id: k, from: pFrom, to: pTo })} /></Appear>
               : <T size={14} color={th.faint}>{showIncome ? 'No cash in' : 'No cash out'} {allTime ? 'yet' : 'in this period'}</T>}
             {cats.length ? (
@@ -459,6 +525,8 @@ export default function Reports({ nonce, seg: startSeg, recap: startRecap }) {
               </>
             ) : null}
             {!showIncome ? <SubsCard /> : null}
+            {!showIncome ? <AbroadCard from={pFrom} to={pTo} /> : null}
+            {!showIncome ? <PriceWatchCard /> : null}
             {!showIncome ? <ShopsCard from={pFrom || '0000-00-00'} to={pTo} /> : null}
           </>
         )}
@@ -705,13 +773,21 @@ function SavingsReport() {
               </Svg>
             ) : null}
           </View>
-          <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
-            {list.map((a) => (
-              <Squish key={a.id} onPress={() => nav.push('savings')} style={{ flex: 1, padding: 10, borderRadius: 14, backgroundColor: th.goldSoft }}>
-                <T size={12} color={th.muted} numberOfLines={1}>{a.name}</T>
-                <T size={16} weight="semi">{money(accountBalanceOf(app, a))}</T>
-              </Squish>
-            ))}
+          {/* 2.7: jars that fill. A jar with a goal fills towards it. */}
+          <View style={{ flexDirection: 'row', justifyContent: 'space-around', marginTop: 10 }}>
+            {list.map((a) => {
+              const bal = accountBalanceOf(app, a);
+              const goal = live(data.goals).find((g) => g.accountId === a.id && Number(g.target) > 0);
+              const most = Math.max(1, ...list.map((x) => accountBalanceOf(app, x)));
+              const pct = goal ? bal / Number(goal.target) : bal / (most * 1.25);
+              return (
+                <Squish key={a.id} onPress={() => nav.push('savings')} accessibilityLabel={`${a.name}, ${money(bal)}`} style={{ alignItems: 'center', gap: 2 }}>
+                  <JarScene pct={Math.max(0, pct)} label={goal ? `${Math.min(100, Math.round(pct * 100))}%` : null} />
+                  <T size={12} weight="medium" numberOfLines={1}>{a.name}</T>
+                  <T size={12} color={th.muted}>{money(bal)}{goal ? ` of ${money(goal.target, { decimals: 0 })}` : ''}</T>
+                </Squish>
+              );
+            })}
           </View>
         </Card>
       </Appear>
@@ -726,6 +802,7 @@ function SavingsReport() {
           <T size={12} color={th.faint}>Jars {money(total, { decimals: 0 })} ÷ your needs {money(needsMonth, { decimals: 0 })} a month (last month)</T>
         </Card>
       ) : null}
+      <DebtBridges />
       <Card pad={0} style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4 }}>
         <T size={13} color={th.muted} style={{ marginBottom: 2 }}>Saved each month</T>
         {months.slice().reverse().map((m, i) => (
@@ -736,6 +813,79 @@ function SavingsReport() {
       </Card>
     </>
   );
+}
+
+// 2.7: this year as 12 stars, brighter in months you kept more. A month
+// you overspent is a dim grey star.
+function YearStars() {
+  const app = useApp();
+  const th = useTheme();
+  const { data, flows } = app;
+  const now = today();
+  const y = now.slice(0, 4);
+  const ms = useMemo(() => monthlySeries(data, `${y}-01-01`, now, flows), [flows, y]);
+  if (ms.length < 2) return null;
+  const kept = ms.map((x) => round2(x.income - x.expense));
+  const max = Math.max(1, ...kept);
+  const total = round2(kept.reduce((t, v) => t + v, 0));
+  return (
+    <Card style={{ gap: 8 }}>
+      <T size={11} weight="semi" color={th.faint} style={{ letterSpacing: 1.4 }}>{y} IN STARS</T>
+      <View style={{ flexDirection: 'row' }}>
+        {Array.from({ length: 12 }, (_, i) => {
+          const x = ms.find((q) => Number(q.key.slice(5)) === i + 1);
+          const v = x ? round2(x.income - x.expense) : null;
+          return (
+            <View key={i} style={{ flex: 1, alignItems: 'center', gap: 2 }}>
+              <T size={16} color={v === null ? th.line : v < 0 ? th.faint2 : th.gold} style={{ opacity: v === null ? 0.5 : v < 0 ? 0.6 : 0.35 + 0.65 * (v / max) }}>★</T>
+              <T size={9.5} color={th.faint}>{'JFMAMJJASOND'[i]}</T>
+            </View>
+          );
+        })}
+      </View>
+      <T size={12} color={th.faint}>Brighter means you kept more. Kept so far this year: {app.money(total, { plus: total > 0 })}.</T>
+    </Card>
+  );
+}
+
+// 2.7: money sent abroad in this stretch, and which service cost least.
+function AbroadCard({ from, to }) {
+  const app = useApp();
+  const th = useTheme();
+  const sum = useMemo(() => abroadSummary(app.data, from, to, app.homePerUnit), [app.data.records, from, to, app.ratesVersion]);
+  if (!sum.list.length) return null;
+  return (
+    <Card style={{ gap: 6 }}>
+      <T size={11} weight="semi" color={th.faint} style={{ letterSpacing: 1.4 }}>SENT ABROAD</T>
+      <T serif size={24}>{app.money(sum.sent)} <T size={13} color={th.faint}>· {sum.list.length} {sum.list.length === 1 ? 'transfer' : 'transfers'}</T></T>
+      {sum.known ? <T size={13} color={sum.cost > 0 ? th.warn : th.in}>Real cost {app.money(sum.cost)} in fees and rates{sum.known < sum.list.length ? ` (${sum.known} of ${sum.list.length} with a market rate)` : ''}</T> : <T size={13} color={th.faint}>The real cost shows once Bag has a market rate for these currencies.</T>}
+      {sum.known ? sum.byService.map((x, i) => (
+        <View key={x.service} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingTop: 4 }}>
+          <T size={13.5}>{x.service}{i === 0 && sum.byService.length > 1 ? <T size={12} color={th.in}> · cheapest</T> : null}</T>
+          <T size={13} color={th.muted}>{app.money(x.cost)} on {app.money(x.sent, { decimals: 0 })} · {x.pct}%</T>
+        </View>
+      )) : null}
+    </Card>
+  );
+}
+
+// 2.7: each debt you're paying back, as a bridge with a span per part paid.
+function DebtBridges() {
+  const app = useApp();
+  const nav = useNav();
+  const { data, money } = app;
+  const open = liveRecords(data).filter((r) => r.type === 'iowe' && r.status !== 'settled' && r.status !== 'skipped' && Number(r.amount) > 0);
+  if (!open.length) return null;
+  return open.slice(0, 4).map((r) => {
+    const paid = (r.payments || []).filter((p) => p && !p.deleted).reduce((t, p) => t + (Number(p.debtAmount) || 0), 0);
+    const left = Math.max(0, Number(r.amount) - paid);
+    const spans = Math.round((paid / Number(r.amount)) * 5);
+    return (
+      <Card key={r.id} pad={0} onPress={() => nav.push('record', { id: r.id })} accessibilityLabel={`You owe ${r.who || ''} ${money(left, { currency: r.currency })}`}>
+        <Bridge paid={paid} total={Number(r.amount)} title={`You owe ${r.who || 'someone'} ${money(left, { currency: r.currency })}`} sub={`of ${money(r.amount, { currency: r.currency })} · ${spans} of 5 spans paid`} />
+      </Card>
+    );
+  });
 }
 
 const accountBalanceOf = (app, a) => accountBalance(app.data, a, { flows: app.flows, homePerUnit: app.homePerUnit }).home;

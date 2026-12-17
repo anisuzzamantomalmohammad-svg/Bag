@@ -8,9 +8,16 @@ import { useNav } from '../nav';
 import { Bubble, Button, Card, Chip, Icon, Row, Screen, Seg, T, Toggle, useTheme, Press as Pressable } from '../ui/kit';
 import { catColor } from '../lib/look';
 import { live } from '../lib/ledger';
-import { addDays, fmtShort, lastDayOfMonth, monthLabel, today } from '../lib/dates';
+import { addDays, addMonths, fmtShort, lastDayOfMonth, monthLabel, today } from '../lib/dates';
 import { round2 } from '../lib/money';
-import { BUCKET_NAME, SPLIT_DEFAULT, SPLIT_PRESETS, bucketLists, bucketOf, payCats, splitAim, splitCompare, splitOf, splitWeek } from '../lib/split';
+import { BUCKET_NAME, SPLIT_DEFAULT, SPLIT_PRESETS, bucketLists, bucketOf, payCats, splitAim, splitCompare, splitOf, splitPeriod, splitRecords, splitWeek } from '../lib/split';
+import { Pool, TidePost } from '../ui/scenes';
+import { RecordRow } from '../ui/parts';
+import { feel } from '../lib/feel';
+
+// 2.7: the split as three pools. ‹ › go back through months or pay weeks.
+// Tap a pool for that part's own page; only the pill opens Customise.
+const PARTS = [['needs', 'Needs', false], ['wants', 'Wants', false], ['savings', 'Savings & debt', true]];
 
 export function SplitCard() {
   const app = useApp();
@@ -18,64 +25,148 @@ export function SplitCard() {
   const th = useTheme();
   const { data, flows, money } = app;
   const [per, setPer] = useState('month');
+  const [k, setK] = useState(0);
   const now = today();
-  const st = per === 'week' ? splitWeek(data, now) : { from: `${now.slice(0, 7)}-01`, to: lastDayOfMonth(now.slice(0, 7)) };
-  const upTo = st.to > now ? now : st.to;
+  const st = splitPeriod(data, per, k, now);
   const s = useMemo(() => splitOf(data, st.from, st.to, { flows }), [flows, st.from, st.to, data.categories, data.split, data.payCats]);
-  const cmp = useMemo(() => splitCompare(data, st.from, upTo, { flows }), [flows, st.from, upTo, data.categories, data.payCats]);
+  const cmp = useMemo(() => splitCompare(data, st.from, st.upTo, { flows }), [flows, st.from, st.upTo, data.categories, data.payCats]);
+  const first = useMemo(() => flows.reduce((m, f) => (f.count && f.date < m ? f.date : m), now), [flows]);
+  const canBack = splitPeriod(data, per, k + 1, now).to >= first && k < 24;
   const aim = splitAim(data);
-  const prevName = per === 'week' ? 'last week' : monthLabel(addDays(`${now.slice(0, 7)}-01`, -1).slice(0, 7)).split(' ')[0];
-  const dTxt = (d) => (Math.abs(d) < 1 ? 'same' : `${d > 0 ? '▲' : '▼'} ${money(Math.abs(d), { decimals: 0 })}`);
-  const row = (key, label, emoji, color, isSave) => {
-    const v = s[key];
-    const t = s.target[key];
-    const pct = s.pay > 0 ? Math.min(100, (v / s.pay) * 100) : 0;
-    const over = isSave ? v < t : v > t;
-    const gap = round2(Math.abs(v - t));
-    const note = !s.pay ? `${money(v, { decimals: 0 })} so far` : isSave ? (v >= t ? `${money(gap, { decimals: 0 })} more than your ${money(t, { decimals: 0 })}` : `${money(gap, { decimals: 0 })} short of your ${money(t, { decimals: 0 })}`) : over ? `${money(gap, { decimals: 0 })} over your ${money(t, { decimals: 0 })}` : `${money(gap, { decimals: 0 })} under your ${money(t, { decimals: 0 })}`;
-    const d1 = cmp ? round2(v - cmp.prev[key]) : null;
-    const d2 = cmp && cmp.count > 1 ? round2(v - cmp.avg[key]) : null;
-    const goodUp = isSave;
-    const dc = (d) => (Math.abs(d) < 1 ? th.faint : (d > 0) === goodUp ? th.in : th.out);
-    return (
-      <Pressable key={key} onPress={() => nav.push('split', { focus: key })} accessibilityRole="button" accessibilityLabel={`${label}: ${money(v)}, ${note}`} style={{ gap: 5, paddingTop: 10 }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
-          <T size={14.5}>{emoji} {label}</T>
-          <T size={14.5} weight="bold" color={over && !isSave ? th.out : isSave ? th.gold : th.ink}>{money(v, { decimals: 0 })} <T size={12} color={th.faint}>{s.pay ? `${s.pct[key]}% · aim ${aim[key]}%` : ''}</T></T>
-        </View>
-        <View style={{ height: 8, borderRadius: 4, backgroundColor: th.soft, overflow: 'visible' }}>
-          <View style={{ width: `${pct}%`, height: 8, borderRadius: 4, backgroundColor: color }} />
-          {s.pay ? <View style={{ position: 'absolute', left: `${Math.min(99, aim[key])}%`, top: -3, bottom: -3, width: 2, borderRadius: 1, backgroundColor: th.ink }} /> : null}
-        </View>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
-          <T size={12} color={over ? (isSave ? th.warn : th.out) : th.in} style={{ flexShrink: 1 }}>{note}</T>
-          {cmp ? <T size={12} color={th.faint}><T size={12} color={dc(d1)}>{dTxt(d1)}</T> vs {prevName}{d2 !== null ? ' · ' : ''}{d2 !== null ? <T size={12} color={dc(d2)}>{dTxt(d2)}</T> : null}{d2 !== null ? ' vs avg' : ''}</T> : null}
-        </View>
-        {key === 'needs' && s.rent > 0 ? (
-          <View style={{ backgroundColor: th.soft, borderRadius: 10, paddingVertical: 7, paddingHorizontal: 10, marginTop: 2 }}>
-            <T size={12.5}>🏠 Rent is <T size={12.5} weight="bold">{money(s.rent, { decimals: 0 })} of your {money(s.target.needs, { decimals: 0 })}</T>{s.target.needs > s.rent ? `. That leaves ${money(round2(s.target.needs - s.rent), { decimals: 0 })} for the other needs.` : '.'}</T>
-          </View>
-        ) : null}
-      </Pressable>
-    );
-  };
+  const prevName = per === 'week' ? 'last week' : monthLabel(addMonths(st.from, -1).slice(0, 7)).split(' ')[0];
+  const colors = { needs: th.lineA || th.accent, wants: th.lineP || '#B9A6FF', savings: th.gold };
+  const step = (d) => { feel.pick(); setK((x) => Math.max(0, x + d)); };
   return (
     <Card style={{ gap: 2 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
         <T size={11} weight="semi" color={th.faint} style={{ letterSpacing: 1.4 }}>YOUR SPLIT</T>
-        <Pressable onPress={() => nav.push('split', {})} accessibilityRole="button" accessibilityLabel="Customise your split" style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10, borderWidth: 1, borderColor: th.line }}>
+        <Pressable onPress={() => nav.push('split', {})} accessibilityRole="button" accessibilityLabel="Customise your split" style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10, borderWidth: 1, borderColor: th.line }}>
           <T size={12}>{aim.needs} / {aim.wants} / {aim.savings} · Customise</T>
         </Pressable>
       </View>
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }}>
-        <T size={12} color={th.faint} style={{ flex: 1 }}>{per === 'week' ? `${fmtShort(st.from)} to ${fmtShort(st.to)} · ` : ''}{s.pay ? `out of ${money(s.pay, { decimals: 0 })} pay` : 'No pay yet this ' + per}</T>
-        <Seg small style={{ width: 150 }} items={[{ id: 'month', label: 'Month' }, { id: 'week', label: 'Week' }]} value={per} onChange={setPer} />
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10, gap: 8 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, flex: 1 }}>
+          <StepArrow icon="chevron-left" label={`Earlier ${per}`} disabled={!canBack} onPress={() => step(1)} />
+          <T size={12.5} weight="semi" center style={{ flex: 1 }} numberOfLines={1}>{st.label}</T>
+          <StepArrow icon="chevron-right" label={`Later ${per}`} disabled={k === 0} onPress={() => step(-1)} />
+        </View>
+        <Seg small style={{ width: 132 }} items={[{ id: 'month', label: 'Month' }, { id: 'week', label: 'Week' }]} value={per} onChange={(v) => { setPer(v); setK(0); }} />
       </View>
-      {row('needs', 'Needs', '🏠', th.lineA || th.accent, false)}
-      {row('wants', 'Wants', '🎁', th.out, false)}
-      {row('savings', 'Savings & debt', '🫙', th.gold, true)}
-      <T size={11.5} color={th.faint} style={{ marginTop: 8 }}>Tap a part to see what's in it. Savings counts money into the jars and debt you paid back.</T>
+      {k > 0 ? <Pressable onPress={() => setK(0)} accessibilityRole="button" style={{ alignSelf: 'center', paddingVertical: 4 }}><T size={12} weight="medium" color={th.link || th.accent}>Back to this {per}</T></Pressable> : null}
+      <T size={12} color={th.faint} style={{ marginTop: 4 }}>{s.pay ? `Pay in this ${per}: ${money(s.pay, { decimals: 0 })}. Tap a part to see its records.` : `No pay counted in this ${per} yet. Tap a part to see its records.`}</T>
+      <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+        {PARTS.map(([key, label, isSave]) => {
+          const v = s[key];
+          const t = s.target[key];
+          const over = isSave ? v < t : v > t;
+          const gap = round2(Math.abs(v - t));
+          const note = !s.pay ? `${money(v, { decimals: 0 })} so far` : isSave ? (v >= t ? `${money(gap, { decimals: 0 })} over aim` : `${money(gap, { decimals: 0 })} short of ${money(t, { decimals: 0 })}`) : over ? `${money(gap, { decimals: 0 })} over ${money(t, { decimals: 0 })}` : `${money(gap, { decimals: 0 })} under ${money(t, { decimals: 0 })}`;
+          const d1 = cmp ? round2(v - cmp.prev[key]) : null;
+          const vs = d1 === null ? null : Math.abs(d1) < 1 ? `same as ${prevName}` : `${d1 > 0 ? '▲' : '▼'} ${money(Math.abs(d1), { decimals: 0 })} vs ${prevName}`;
+          return (
+            <Pressable key={key} onPress={() => nav.push('part', { part: key, per, k })} accessibilityRole="button" accessibilityLabel={`${label}: ${money(v)}, ${note}. Open its records`} style={{ flex: 1, gap: 4 }}>
+              <Pool level={s.pay ? v / s.pay : 0} aim={aim[key] / 100} color={colors[key]} warn={over && !isSave} label={money(v, { decimals: 0 })} />
+              <T size={13} weight="semi" numberOfLines={1}>{label}</T>
+              <T size={11.5} color={over ? (isSave ? th.warn : th.out) : th.in} numberOfLines={2}>{note}</T>
+              {vs ? <T size={11} color={th.faint} numberOfLines={2}>{vs}</T> : null}
+            </Pressable>
+          );
+        })}
+      </View>
     </Card>
+  );
+}
+
+function StepArrow({ icon, label, disabled, onPress }) {
+  const th = useTheme();
+  return (
+    <Pressable onPress={disabled ? undefined : onPress} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} hitSlop={6} style={{ width: 36, height: 36, borderRadius: 12, backgroundColor: th.soft, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.3 : 1 }}>
+      <Icon name={icon} size={17} color={th.ink} />
+    </Pressable>
+  );
+}
+
+// 2.7: one part of the split on its own page: the water against your aim,
+// where it reached in the periods before, what's in it and every record.
+export function PartScreen({ part, per: per0 = 'month', k: k0 = 0 }) {
+  const app = useApp();
+  const nav = useNav();
+  const th = useTheme();
+  const { data, flows, money } = app;
+  const key = part || 'needs';
+  const [per, setPer] = useState(per0);
+  const [k, setK] = useState(k0);
+  const now = today();
+  const st = splitPeriod(data, per, k, now);
+  const s = useMemo(() => splitOf(data, st.from, st.to, { flows }), [flows, st.from, st.to, data.categories, data.split, data.payCats]);
+  const cmp = useMemo(() => splitCompare(data, st.from, st.upTo, { flows }), [flows, st.from, st.upTo, data.categories, data.payCats]);
+  const first = useMemo(() => flows.reduce((m, f) => (f.count && f.date < m ? f.date : m), now), [flows]);
+  const canBack = splitPeriod(data, per, k + 1, now).to >= first && k < 24;
+  const marks = useMemo(() => [1, 2, 3].map((d) => {
+    const p = splitPeriod(data, per, k + d, now);
+    if (p.to < first) return null;
+    const v = splitOf(data, p.from, p.to, { flows })[key];
+    return { v, label: per === 'week' ? p.label.split(' to ')[0] : p.label.slice(0, 3) };
+  }).filter(Boolean), [flows, per, k, key, first]);
+  const recs = useMemo(() => splitRecords(data, key, st.from, st.to), [data.records, key, st.from, st.to]);
+  const aim = splitAim(data);
+  const label = key === 'needs' ? 'Needs' : key === 'wants' ? 'Wants' : 'Savings & debt';
+  const isSave = key === 'savings';
+  const v = s[key];
+  const t = s.target[key];
+  const over = isSave ? v < t : v > t;
+  const gap = round2(Math.abs(v - t));
+  const color = key === 'needs' ? th.lineA || th.accent : key === 'wants' ? th.lineP || '#B9A6FF' : th.gold;
+  const want = key === 'needs' ? 'need' : key === 'wants' ? 'want' : 'save';
+  const cats = Object.entries(s.byCat).filter(([cid]) => bucketOf(data.categories[cid]) === want).sort((a, b) => b[1] - a[1]);
+  const prevName = per === 'week' ? 'last week' : monthLabel(addMonths(st.from, -1).slice(0, 7)).split(' ')[0];
+  const d1 = cmp ? round2(v - cmp.prev[key]) : null;
+  const d2 = cmp && cmp.count > 1 ? round2(v - cmp.avg[key]) : null;
+  const dTxt = (d) => (Math.abs(d) < 1 ? 'same' : `${d > 0 ? '▲' : '▼'} ${money(Math.abs(d), { decimals: 0 })}`);
+  const dc = (d) => (Math.abs(d) < 1 ? th.faint : (d > 0) === isSave ? th.in : th.out);
+  return (
+    <Screen title={label} world="harbour">
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        <StepArrow icon="chevron-left" label={`Earlier ${per}`} disabled={!canBack} onPress={() => setK(k + 1)} />
+        <T size={14} weight="semi" center style={{ flex: 1 }}>{st.label}</T>
+        <StepArrow icon="chevron-right" label={`Later ${per}`} disabled={k === 0} onPress={() => setK(k - 1)} />
+      </View>
+      <Seg small items={[{ id: 'month', label: 'Month' }, { id: 'week', label: 'Week' }]} value={per} onChange={(x) => { setPer(x); setK(0); }} />
+      <Card style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+        <TidePost value={v} aim={t || 0} marks={marks} color={over && !isSave ? th.out : color} />
+        <View style={{ flex: 1, gap: 4 }}>
+          <T serif size={30}>{money(v)}</T>
+          <T size={12.5} color={th.muted}>{s.pay ? `of ${money(s.pay, { decimals: 0 })} pay · ${s.pct[key]}% · aim ${aim[key]}%` : `No pay counted in this ${per}`}</T>
+          {s.pay ? <T size={13} weight="medium" color={over ? (isSave ? th.warn : th.out) : th.in}>{isSave ? (v >= t ? `${money(gap)} over your aim` : `${money(gap)} short of your ${money(t, { decimals: 0 })}`) : over ? `${money(gap)} over your ${money(t, { decimals: 0 })}` : `${money(gap)} under your ${money(t, { decimals: 0 })}`}</T> : null}
+          {cmp ? <T size={12} color={th.faint}><T size={12} color={dc(d1)}>{dTxt(d1)}</T> vs {prevName}{d2 !== null ? ' · ' : ''}{d2 !== null ? <T size={12} color={dc(d2)}>{dTxt(d2)}</T> : null}{d2 !== null ? ' vs avg' : ''}</T> : null}
+          <T size={11.5} color={th.faint}>Grey marks are the {per === 'week' ? 'weeks' : 'months'} before. The water is this one.</T>
+        </View>
+      </Card>
+      {key === 'needs' && s.rent > 0 && t > 0 ? (
+        <Card pad={12}><T size={13}>🏠 Rent is <T size={13} weight="semi">{money(s.rent, { decimals: 0 })} of your {money(t, { decimals: 0 })}</T>{t > s.rent ? `. That leaves ${money(round2(t - s.rent), { decimals: 0 })} for the other needs.` : '.'}</T></Card>
+      ) : null}
+      <T size={11} weight="semi" color={th.faint} style={{ letterSpacing: 1.4, marginTop: 4 }}>WHAT'S IN IT</T>
+      <Card pad={0} style={{ paddingHorizontal: 14 }}>
+        {cats.map(([cid, x], i) => {
+          const c = data.categories[cid];
+          return <Row key={cid} first={i === 0} left={<Bubble emoji={c ? c.emoji : '🏷️'} color={catColor(c)} size={34} />} label={c ? c.name : 'Other'} value={money(x)} onPress={() => nav.push('category', { id: cid, from: st.from, to: st.upTo })} />;
+        })}
+        {isSave ? (
+          <>
+            <Row first={!cats.length} label="🫙 Into the jars" sub="Less what came back out" value={money(Math.max(0, s.jars))} chevron={false} />
+            <Row label="🤝 Paid back on what you owe" value={money(s.paidBack)} chevron={false} />
+          </>
+        ) : null}
+        {!cats.length && !isSave ? <Row first label="Nothing here yet" chevron={false} /> : null}
+      </Card>
+      <T size={11} weight="semi" color={th.faint} style={{ letterSpacing: 1.4, marginTop: 4 }}>RECORDS · {recs.length}</T>
+      {recs.length ? (
+        <Card pad={0} style={{ paddingHorizontal: 12 }}>
+          {recs.slice(0, 60).map((r, i) => <RecordRow key={r.id} record={r} first={i === 0} showDate onPress={() => nav.push('record', { id: r.id })} />)}
+        </Card>
+      ) : <T size={13} color={th.faint}>No records in this {per}.</T>}
+      <Button label={`Which categories count as ${label.split(' ')[0].toLowerCase()}`} kind="ghost" onPress={() => nav.push('split', { focus: key })} />
+    </Screen>
   );
 }
 
