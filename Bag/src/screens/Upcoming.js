@@ -6,7 +6,7 @@ import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '../state/store';
 import { useNav } from '../nav';
-import { Appear, Backdrop } from '../ui/live';
+import { Appear, Backdrop, useWorldScroll } from '../ui/live';
 import { Amount, Bubble, Button, Card, DaysRing, Empty, Icon, Row, Squish, T, useTheme, Press as Pressable } from '../ui/kit';
 import { TabTint } from '../ui/parts';
 import { Section, comingRow, showComing } from './Home';
@@ -53,6 +53,7 @@ export default function Upcoming({ nonce, day: startDay, filter: startFilter }) 
   const nav = useNav();
   const th = useTheme();
   const insets = useSafeAreaInsets();
+  const [scrollY, onScroll] = useWorldScroll();
   const { data, flows, homePerUnit, money } = app;
   const now = today();
   const [month, setMonth] = useState((startDay || now).slice(0, 7));
@@ -233,11 +234,11 @@ export default function Upcoming({ nonce, day: startDay, filter: startFilter }) 
   return (
     <View style={{ flex: 1, backgroundColor: th.bg }}>
       <TabTint tab="Upcoming" />
-      <Backdrop world={'dawn'} />
+      <Backdrop world={'dawn'} scroll={scrollY} />
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 20, paddingRight: 12, paddingTop: insets.top + 10, paddingBottom: 6 }}>
         <T size={28} serif style={{ flex: 1 }}>Upcoming</T>
       </View>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 120 + insets.bottom }}>
+      <ScrollView onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 120 + insets.bottom }}>
         {fc ? <Weather fc={fc} perDay={pd} now={now} money={money} onDay={(d) => (d === now ? null : dayCalc(d))} /> : null}
         <Card pad={12} style={{ marginTop: 10 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>

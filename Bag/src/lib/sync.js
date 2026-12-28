@@ -19,6 +19,7 @@ export const PER_PHONE = [
   'vibration', 'reduceMotion', 'tilt', 'looks', 'lookNow', 'lookDay', 'paydayLater', 'seenNew', 'widget', 'nudgedWeek', 'checkedOn', 'homeFocus', 'homeAccount',
   'colourPick', 'addOpen', 'guessPlace', 'darkPick', 'lightPick', 'colourDay', 'font', 'upgraded26', 'splitNudged', 'goalsHit', 'lastExportAt', 'backupNagDay', 'startedAt',
   'glass', 'hideAmounts', 'worlds', 'storySeen', 'weekendSeen',
+  'activity', 'holidayDeco', 'doomBeaten', 'doomAwayUntil', 'giftOpened', 'toruScarf',
 ];
 
 const eq = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);

@@ -306,13 +306,21 @@ export function Lights({ alive }) {
 // 2.7: the world behind the screen (see worlds.js). It only moves on the
 // screen you're looking at, and rests with Reduce motion. Settings › Look ›
 // Moving worlds off leaves the plain colour.
-export function Backdrop({ world = 'sea' }) {
+// 2.7.1: a screen's scroll, so the world can fade as you scroll down.
+// const [scrollY, onScroll] = useWorldScroll(); <ScrollView onScroll={onScroll} scrollEventThrottle={16}>
+export function useWorldScroll() {
+  const v = useRef(new Animated.Value(0)).current;
+  const on = useMemo(() => Animated.event([{ nativeEvent: { contentOffset: { y: v } } }], { useNativeDriver: false }), []);
+  return [v, on];
+}
+
+export function Backdrop({ world = 'sea', scroll }) {
   const app = useApp();
   const shown = useShown();
   const alive = useAlive() && shown !== 0;
   const th = app.theme;
   if (app.data.worlds === false) return null;
-  return <World name={world} dark={th.mode === 'dark'} on={alive} ground={th.bg} />;
+  return <World name={world} dark={th.mode === 'dark'} on={alive} ground={th.bg} scroll={scroll} />;
 }
 
 ScreenBack.C = Backdrop;

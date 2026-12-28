@@ -11,7 +11,7 @@ import { Bubble, Card, Chip, Chips, EmojiLabel, Field, Icon, Squish, T, useTheme
 import { IconButton, RecordRow, TabTint } from '../ui/parts';
 import { effectiveDate, filterRecords, flowsOf, isPending, live } from '../lib/ledger';
 import { groupOf, isJar } from '../lib/plan';
-import { Appear, Backdrop, Count } from '../ui/live';
+import { Appear, Backdrop, Count, useWorldScroll } from '../ui/live';
 import { MONTHS_LONG, addMonths, fmtDate, lastDayOfMonth, parseYmd, periodOf, today } from '../lib/dates';
 import { round2 } from '../lib/money';
 import { accountColor, accountEmoji, alpha, catColor, tint } from '../lib/look';
@@ -24,6 +24,7 @@ export default function Records({ nonce, q: startQ, counts: startCounts, from: s
   const nav = useNav();
   const th = useTheme();
   const insets = useSafeAreaInsets();
+  const [scrollY, onScroll] = useWorldScroll();
   const { data } = app;
   const month = periodOf(today(), 'month', { monthStart: data.monthStartDay || 1 });
   const [from, setFrom] = useState(month.from);
@@ -290,7 +291,7 @@ export default function Records({ nonce, q: startQ, counts: startCounts, from: s
   return (
     <View style={{ flex: 1, backgroundColor: th.bg }}>
       <TabTint tab="Records" />
-      <Backdrop world={'forest'} />
+      <Backdrop world={'forest'} scroll={scrollY} />
       {picked ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingTop: insets.top + 10, paddingBottom: 6, gap: 8 }}>
           <RoundIcon name="x" label="Stop selecting" onPress={exitSelect} />
@@ -307,6 +308,8 @@ export default function Records({ nonce, q: startQ, counts: startCounts, from: s
       </View>
       )}
       <FlatList
+        onScroll={onScroll}
+        scrollEventThrottle={16}
         ref={listRef}
         data={days}
         keyExtractor={(d) => d.date}

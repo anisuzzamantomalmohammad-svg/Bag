@@ -12,9 +12,13 @@ import { useNav } from '../nav';
 import { Balance, Bar, Bubble, Button, Card, DaysRing, EmojiLabel, Icon, Ring, Row, Seg, Squish, T, useTheme, Press as Pressable } from '../ui/kit';
 import { RecordRow, TabTint, recordEmoji } from '../ui/parts';
 import Tide from '../ui/tide';
+import { HarbourBack, Promenade, crewNow, holidayOf, placeOf, seaLife, seasonOf, skyAt, skyHour, snowy, sunTimes, useClock } from '../ui/harbour';
+import { splitOver } from '../lib/split';
+import { recentShops } from '../lib/shop';
+import { useWindowDimensions } from 'react-native';
 import { mixHex } from '../ui/worlds';
-import { Appear, Backdrop, Tilt, useAlive, useCountUp, useShown } from '../ui/live';
-import { balanceLine, budgetStatus, byNewest, comingUp, daysUntil, displayName, dueToAsk, homeOf, incomeExpense, isOpen, itemEffect, itemRecord, leftOf, live, liveRecords, netWorth, otherMoves, paidOf, rateOf, recentRecords, upcomingUntil, accountBalance } from '../lib/ledger';
+import { Appear, Backdrop, Tilt, useAlive, useCountUp, useShown, useWorldScroll } from '../ui/live';
+import { weeklySeries, balanceLine, budgetStatus, byNewest, comingUp, daysUntil, displayName, dueToAsk, homeOf, incomeExpense, isOpen, itemEffect, itemRecord, leftOf, live, liveRecords, netWorth, otherMoves, paidOf, rateOf, recentRecords, upcomingUntil, accountBalance } from '../lib/ledger';
 import { DAY_NAMES, addDays, fmtDate, fmtShort, parseYmd, periodOf, today } from '../lib/dates';
 import { fmtApprox, round2 } from '../lib/money';
 import { accountEmoji, alpha, catColor, tint } from '../lib/look';
@@ -270,7 +274,7 @@ function Tile({ label, value, kind, onPress, icon, plus }) {
   const shown = useCount(value);
   return (
     <Tilt style={{ flex: 1 }} depth={1.2}>
-      <Squish onPress={onPress} accessibilityLabel={`${label} ${money(value)}`} style={{ flex: 1, backgroundColor: kind === 'total' ? (th.mode === 'dark' ? 'rgba(255,255,255,0.05)' : 'rgba(14,19,26,0.04)') : alpha(c, 0.1), borderRadius: 18, paddingVertical: 11, paddingHorizontal: 6, alignItems: 'center', overflow: 'hidden', borderWidth: 1, borderColor: kind === 'total' ? th.line : alpha(c, 0.28) }}>
+      <Squish onPress={onPress} accessibilityLabel={`${label} ${money(value)}`} style={{ flex: 1, backgroundColor: th.solid ? mixHex(th.solid, kind === 'total' ? th.ink : c, kind === 'total' ? 0.04 : 0.12) : kind === 'total' ? (th.mode === 'dark' ? 'rgba(255,255,255,0.05)' : 'rgba(14,19,26,0.04)') : alpha(c, 0.1), borderRadius: 18, paddingVertical: 11, paddingHorizontal: 6, alignItems: 'center', overflow: 'hidden', borderWidth: 1, borderColor: kind === 'total' ? th.line : alpha(c, 0.28) }}>
         <View style={{ width: 24, height: 24, borderRadius: 8, backgroundColor: kind === 'total' ? alpha(th.ink, 0.1) : alpha(c, 0.2), alignItems: 'center', justifyContent: 'center', marginBottom: 5 }}>
           {kind === 'total' ? <T size={13} weight="semi">=</T> : <Icon name={icon} size={13} color={c} />}
         </View>
@@ -472,6 +476,7 @@ export default function Home() {
   const motion = !data.reduceMotion;
   const alive = useAlive();
   const shownTab = useShown();
+  const [scrollY, onScroll] = useWorldScroll();
   const accounts = live(data.accounts);
   const groups = useMemo(() => homeGroups(data, { flows, homePerUnit }), [data.accounts, flows, homePerUnit]);
 
@@ -647,7 +652,7 @@ export default function Home() {
   // Tap it for the sum behind it.
   const spendInfo = () => {
     const rows = [{ label: 'Balance', sub: 'outside the jars', value: money(spend + margin.amount) }];
-    if (margin.on) rows.push({ label: `🛡 Kept aside in ${marginAcc ? marginAcc.name : 'Bank'}`, value: money(-margin.amount), tone: 'out' });
+    if (margin.on) rows.push({ label: `🐢 Toru keeps aside in ${marginAcc ? marginAcc.name : 'Bank'}`, value: money(-margin.amount), tone: 'out' });
     rows.push({ label: 'To spend', value: money(spend), bold: true });
     if (pd) {
       const due = upcomingUntil(data, addDays(pd.next.date, -1), now).items;
@@ -670,14 +675,14 @@ export default function Home() {
     if (ids) {
       return (
         <View style={{ alignItems: 'center', minHeight: 30, paddingTop: 2 }}>
-          {marginHere ? <T size={13} color="#8FB8E8">🛡 {money(margin.amount, { decimals: 0 })} kept aside</T> : null}
+          {marginHere ? <T size={13} color="#8FB8E8">🐢 {money(margin.amount, { decimals: 0 })} kept aside</T> : null}
         </View>
       );
     }
     return (
       <Pressable onPress={() => { feel.tap(); spendInfo(); }} accessibilityRole="button" accessibilityLabel={`${money(spend)} to spend. Tap for how it's worked out`} hitSlop={6} style={{ alignItems: 'center', minHeight: 30, paddingTop: 2, paddingHorizontal: 10 }}>
         <T size={13.5} color={th.muted}>
-          <T size={13.5} weight="semi">{money(spend)}</T> to spend{margin.on ? <T size={13.5} color="#8FB8E8"> · 🛡 {money(margin.amount, { decimals: 0 })}</T> : null}
+          <T size={13.5} weight="semi">{money(spend)}</T> to spend{margin.on ? <T size={13.5} color="#8FB8E8"> · 🐢 {money(margin.amount, { decimals: 0 })}</T> : null}
         </T>
       </Pressable>
     );
@@ -766,12 +771,127 @@ export default function Home() {
   }, [data.records, data.repeats, upDays]);
   const comingInfo = (it) => showComing(it, app, nav);
 
+  // ---------- 2.8: the harbour city around the tide ----------
+  // Everything below only reads figures that Home already works out.
+  const { width: winW } = useWindowDimensions();
+  const act = ['low', 'mid', 'high'].includes(data.activity) ? data.activity : 'mid';
+  const crewCap = act === 'low' ? 2 : act === 'high' ? 6 : 4;
+  const sceneOn = data.worlds !== false;
+  const fps = !motion || !sceneOn ? 0 : act === 'low' ? 0 : act === 'high' ? 16 : 10;
+  const sceneT = useClock(fps, alive && shownTab !== 0);
+  const place = useMemo(() => placeOf(), []);
+  const [clock, setClock] = useState(() => new Date());
+  useEffect(() => { const id = setInterval(() => setClock(new Date()), 60000); return () => clearInterval(id); }, []);
+  const hourNow = clock.getHours() + clock.getMinutes() / 60;
+  const sun = useMemo(() => sunTimes(place, now), [place, now]);
+  const quiet = hourNow >= 23 || hourNow < 5;
+  const light = skyAt(skyHour(hourNow, sun)).L;
+  const holiday = data.holidayDeco === false ? null : holidayOf(now);
+  const futBills = line.fut.filter((p, i) => i > 0 && p.pin && !p.payday && (p.amount || 0) < 0);
+  const negPt = line.fut.find((p) => p.v < 0) || line.pts.find((p) => p.date === now && p.v < 0);
+  const over = useMemo(() => splitOver(data, { flows, now }), [flows, data.categories, data.split, data.paydays]);
+  const late = futBills.filter((p) => p.late);
+  const signList = [negPt ? `goes below 0 ${negPt.date === now ? 'today' : `on ${fmtShort(negPt.date, { weekday: true })}`}` : null,
+    over ? `${over.name} ${money(over.spent, { decimals: 0 })} of ${money(over.target, { decimals: 0 })}` : null,
+    late.length ? `${late.length} ${late.length === 1 ? 'bill' : 'bills'} overdue` : null,
+    spend < 0 ? 'the shell is short' : null].filter(Boolean);
+  // After you push Doom back 5 times, he stays away for a month (it rains instead).
+  const doomAway = !!data.doomAwayUntil && now < data.doomAwayUntil;
+  const mood = signList.length >= 3 && !doomAway ? 'doom' : signList.length >= 2 ? 'rain' : 'clear';
+  // Each time you push Doom back, he gets a crack.
+  // Only counts while Home shows all accounts, so switching to one account isn't a "win".
+  const moodWas = useRef({ mood, all: focus.type === 'all' });
+  useEffect(() => {
+    const was = moodWas.current;
+    moodWas.current = { mood, all: focus.type === 'all' };
+    if (was.all && focus.type === 'all' && was.mood === 'doom' && mood !== 'doom' && !doomAway) {
+      const n = (Number(data.doomBeaten) || 0) + 1;
+      app.update(n % 5 === 0 ? { doomBeaten: n, doomAwayUntil: addDays(now, 30) } : { doomBeaten: n });
+    }
+  }, [mood, focus.type]);
+  const recs = liveRecords(data);
+  const ghosts = useMemo(() => weeklySeries(data, 9, { now, weekStart: ws, flows }).filter((x) => !x.current).slice(-8).map((x) => ({ kept: round2(x.income - x.expense), from: x.from })), [flows, ws]);
+  const monthsIn = Math.max(0, Math.round(daysUntil(first, now) / 30.4));
+  const goalsLive = live(data.goals || {});
+  const goalDone = goalsLive.some((gl) => { const a = data.accounts[gl.accountId]; return a && !a.deleted && gl.target && bal(a) >= gl.target; });
+  const firstGoal = goalsLive[0];
+  const goalAcc = firstGoal ? data.accounts[firstGoal.accountId] : null;
+  const goalPct = firstGoal && goalAcc && !goalAcc.deleted && firstGoal.target ? Math.max(0, Math.min(100, Math.round((bal(goalAcc) / firstGoal.target) * 100))) : null;
+  const coffeeRe = /coffee|latte|flat white|cappuccino|espresso|caf[eé]|mocha|chai/i;
+  const todays = recs.filter((r) => r.date === now && r.type === 'expense');
+  const coffees = todays.filter((r) => coffeeRe.test(String(r.name || '')));
+  const coffeeNow = coffees.find((r) => r.createdAt && Date.now() - Number(r.createdAt) < 30000);
+  const groc = recs.filter((r) => r.type === 'expense' && r.categoryId === 'groceries' && (r.date === now || r.date === addDays(now, -1))).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+  const jarIds = new Set(jarList.map((a) => a.id));
+  const jarMove = recs.filter((r) => r.type === 'transfer' && jarIds.has(r.toAccountId) && r.date >= addDays(now, -7) && r.date <= now).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+  const payPin = line.fut.find((p) => p.payday && p.due && daysUntil(now, p.due) <= 3);
+  const soonBills = futBills.filter((p) => daysUntil(now, p.due || p.date) <= 3);
+  const reasons = {
+    bills: soonBills.length ? soonBills.slice(0, 3).map((p) => `${p.pin} ${p.name || 'Bill'} ${money(-p.amount, { decimals: 0 })} ${DOW[parseYmd(p.due || p.date).getDay()]}`).join(' · ') : null,
+    payday: payPin ? `Pay ${money(payPin.amount, { decimals: 0 })} comes in ${payPin.due === now ? 'today' : DOW[parseYmd(payPin.due).getDay()]}` : null,
+    overWants: over && over.key === 'wants' ? `Wants ${money(over.spent, { decimals: 0 })} of ${money(over.target, { decimals: 0 })} this week` : null,
+    coffeeNow: coffeeNow ? 'You just logged a coffee' : null,
+    coffee: coffees.length ? `${coffees.length} ${coffees.length === 1 ? 'coffee' : 'coffees'} today, ${money(coffees.reduce((t, r) => t + (Number(r.amount) || 0), 0))}` : null,
+    groceries: groc ? `Groceries ${groc.date === now ? 'today' : 'yesterday'}, ${money(Number(groc.amount) || 0)}` : null,
+    jars: jarMove ? `Jar move +${money(Number(jarMove.amount) || 0, { decimals: 0 })} on ${DOW[parseYmd(jarMove.date).getDay()]}` : null,
+    goal: goalPct != null ? `${firstGoal.name} ${goalPct}% of ${money(firstGoal.target, { decimals: 0 })}` : null,
+    streak: spendDays.run >= 3 ? `${spendDays.run} days in a row with no wants` : null,
+  };
+  const ROLE = { kai: 'payday', zara: 'groceries', rio: 'takeaways', jett: 'coffee', kenzo: 'jars', nova: 'goal', raven: 'streak', toru: 'bills' };
+  const crewPick = crewNow(reasons, { cap: crewCap, doom: mood === 'doom', quiet });
+  const crewShown = crewPick.shown.map((c) => ({ ...c, role: ROLE[c.id] }));
+  const shops = useMemo(() => recentShops(data), [data.records]);
+  const shopTop = shops.find((s) => s.categoryId === 'groceries') || shops[0];
+  const lastWeek = ghosts[ghosts.length - 1];
+  const monday = parseYmd(now).getDay() === 1 && hourNow < 12 && lastWeek ? `Last week: ${lastWeek.kept >= 0 ? `kept ${money(lastWeek.kept)}` : `overspent ${money(-lastWeek.kept)}`}` : null;
+  const fri = parseYmd(now).getDay() === 5 && hourNow >= 17;
+  const stalls = fri ? Math.max(0, Math.min(6, Math.floor(spend / 200))) : 0;
+  const noAmount = live(data.repeats || {}).find((rp) => !rp.ended && rp.template && !(Number(rp.template.amount) > 0));
+  const noAmountName = noAmount ? noAmount.template.name || '' : '';
+  const fogPt = useMemo(() => (noAmount && until >= now ? upcomingUntil(data, until, now).items.find((it) => it.repeat && it.repeat.id === noAmount.id) : null), [noAmount && noAmount.id, until, data.records, data.repeats]);
+  const nRecs = recs.length;
+  const milestone = [100, 250, 500, 1000, 2000, 5000].filter((m) => nRecs >= m).pop();
+  const gift = !!milestone && (Number(data.giftOpened) || 0) < milestone;
+  const owed = useMemo(() => netWorth(data, { flows, homePerUnit }).owedToMe, [flows, data.records, homePerUnit]);
+  const [tip, setTip] = useState(null);
+  useEffect(() => { if (!tip) return undefined; const id = setTimeout(() => setTip(null), 3200); return () => clearTimeout(id); }, [tip]);
+  const onTap = (t1, t2) => { feel.tap(); setTip({ t1, t2: t2 || '', at: Date.now() }); };
+  const [tideBox, setTideBox] = useState(null);
+  const harbourCtx = {
+    lightUI: th.mode !== 'dark', hour: hourNow, sun, mood, snow: snowy(place, now), holiday, quiet, ghosts, cracks: Number(data.doomBeaten) || 0, goalLit: goalDone, monday, crowd: act,
+    shop: shopTop ? { name: shopTop.name, words: `Your most used shop · ${shopTop.count} visits` } : null, monthPart: (parseYmd(now).getDate() - 1) / Math.max(28, parseYmd(until).getDate() || 30),
+    payday: !!(payPin && payPin.due === now), deep: line.now - line.start > 0, signs: signList.length, signWords: signList.join(', '),
+    ferryWords: futBills.length ? `Next: ${futBills[0].pin} ${futBills[0].name || 'Bill'} ${money(-futBills[0].amount)} on ${fmtShort(futBills[0].due || futBills[0].date, { weekday: true })}` : 'No bills left in this stretch',
+  };
+  const lifeCtx = {
+    crowd: act, quiet, storm: mood === 'doom', mood, period: two, marks: Math.min(12, monthsIn), scarf: !!data.toruScarf,
+    boat: goalDone ? 2 : monthsIn >= 3 ? 1 : 0, negDate: negPt ? negPt.date : null,
+    negWords: negPt ? `Goes to ${money(negPt.v)} ${negPt.date === now ? 'today' : `on ${fmtShort(negPt.date, { weekday: true })}`}. He leaves once it's back above 0` : '',
+    overWants: reasons.overWants, carriedWords: `${money(line.start)} carried in from before this ${period}`,
+    jarWords: gold ? `${money(gold[gold.length - 1].v)} saved in jars. The sand is jar money` : '',
+    toruWords: margin.on ? `Bills first. 🐢 ${money(margin.amount)} kept aside${reasons.bills ? ` · ${reasons.bills}` : ''}` : reasons.bills || 'Nothing due in the next 3 days',
+    fogDate: fogPt ? fogPt.date : null, fogWords: noAmount ? `${noAmountName || 'A bill'} has no amount yet. Add it and the fog clears` : '',
+  };
+  const promCtx = {
+    light, season: seasonOf(place, now), south: place.lat < 0, holiday, crowd: act, quiet, storm: mood === 'doom', mood, snow: snowy(place, now), still: fps === 0,
+    coffeeNow: !!coffeeNow, payday: harbourCtx.payday, kept: round2(ie.income - ie.expense), noSpend: spendDays.run, noSpendWords: spendDays.run ? `${spendDays.run} days in a row with no wants. Each one adds a level` : 'A wants spend knocked it down',
+    owedWords: owed > 0 ? `People owe you ${money(owed)}` : 'Nobody owes you anything right now',
+    stalls, stallWords: stalls ? `${stalls} stalls open. ${money(spend)} free for the weekend` : `Stalls stay shut. Only ${money(spend)} free`,
+    gift, openGift: () => { feel.tap(); app.update({ giftOpened: milestone, toruScarf: true }); setTip({ t1: '🎁 Opened: a red scarf for Toru', t2: `You logged ${milestone} records`, at: Date.now() }); },
+  };
+
   return (
     <View style={{ flex: 1, backgroundColor: th.bg }}>
       <TabTint tab="Home" />
-      <Backdrop world={'sea'} />
-      <ScrollView scrollEnabled={!scrub} contentContainerStyle={{ paddingTop: insets.top + 10, paddingHorizontal: 18, paddingBottom: 110 + insets.bottom }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 40 }}>
+      <Backdrop world={'sea'} scroll={scrollY} />
+      <ScrollView scrollEnabled={!scrub} onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={{ paddingTop: insets.top + 10, paddingHorizontal: 18, paddingBottom: 110 + insets.bottom }}>
+        {/* 2.8: the harbour city, behind the header and the tide (absolute, so it scrolls with them). */}
+        {sceneOn && tideBox && !pinned ? (
+          <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, top: 0, width: winW, height: tideBox.y + tideBox.h }}>
+            <HarbourBack w={winW} h={tideBox.y + tideBox.h} base={tideBox.y + 6} t={sceneT} ctx={harbourCtx} onTap={onTap} />
+          </View>
+        ) : null}
+        <View pointerEvents="box-none" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 40 }}>
           <T size={13} weight="medium" color={th.muted}>{fmtDate(now, { weekday: true, long: true, year: false })}</T>
           <View style={{ flexDirection: 'row', gap: 8 }}>
             {/* 2.7: hide every amount (on the bus, showing someone your screen). */}
@@ -786,7 +906,7 @@ export default function Home() {
 
         <Appear delay={60}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10, marginHorizontal: -18 }} contentContainerStyle={{ paddingHorizontal: 18, gap: 6, flexGrow: 1, justifyContent: 'center' }}>
-            {groups.length > 1 ? <Pill label="All" on={focus.type === 'all'} onPress={() => setFocus('all')} /> : null}
+            {groups.length > 1 ? <Pill label={`All ${money(round2(groups.reduce((t, g) => t + (g.home || 0), 0)))}`} sub="All accounts" on={focus.type === 'all'} onPress={() => setFocus('all')} /> : null}
             {groups.map((g) => {
               const on = (focus.type === 'group' && focus.id === g.id) || (focus.type === 'acc' && g.accounts.some((a) => a.id === focus.id));
               return <Pill key={g.id} label={`${g.emoji || accountEmoji(g.accounts[0])} ${money(g.home)}`} sub={g.label} color={g.color || '#C9D3DF'} on={on} onPress={() => setFocus(g.single ? `acc:${g.accounts[0].id}` : `group:${g.id}`)} />;
@@ -817,7 +937,7 @@ export default function Home() {
 
         {pinned ? <PinnedView focus={focus} /> : (
           <>
-            <View style={{ marginTop: 12, alignItems: 'center' }}>
+            <View pointerEvents="box-none" style={{ marginTop: 12, alignItems: 'center' }}>
               <T size={10.5} color={th.faint} style={{ letterSpacing: 1.4 }}>{label.toUpperCase()}</T>
               <BigNumber value={big} color={scrub && scrub.pin ? (scrub.v < 0 ? th.out : th.muted) : null} />
               {scrub ? (
@@ -830,9 +950,10 @@ export default function Home() {
               ) : spendLine()}
             </View>
 
-            <View style={{ marginHorizontal: -18, marginTop: 2 }}>
-              <Tide line={line} ticks={ticks} money={money} motion={motion} alive={alive && shownTab !== 0} shown={shownTab} onScrub={setScrub} period={two} periodWord={period} details={details} onTap={toggleDetails} height={176} gold={gold} />
+            <View onLayout={(e) => { const { y, height: hh } = e.nativeEvent.layout; if (!tideBox || Math.abs(tideBox.y - y) > 1 || Math.abs(tideBox.h - hh) > 1) setTideBox({ y, h: hh }); }} style={{ marginHorizontal: -18, marginTop: 2 }}>
+              <Tide overlay={sceneOn ? (a) => seaLife({ ...a, t: sceneT, ctx: lifeCtx, onTap }) : null} line={line} ticks={ticks} money={money} motion={motion} alive={alive && shownTab !== 0} shown={shownTab} onScrub={setScrub} period={two} periodWord={period} details={details} onTap={toggleDetails} height={176} gold={gold} />
             </View>
+            {sceneOn ? <View style={{ marginHorizontal: -18 }}><Promenade w={winW} t={sceneT} ctx={promCtx} crew={crewShown} onTap={onTap} /></View> : null}
             {two || gold ? (
               <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 14, flexWrap: 'wrap' }}>
                 {two ? <Legend color={th.lineA} label="With carried in" /> : null}
@@ -928,6 +1049,12 @@ export default function Home() {
           </>
         )}
       </ScrollView>
+      {tip ? (
+        <Pressable onPress={() => setTip(null)} accessibilityRole="button" accessibilityLabel={`${tip.t1}. ${tip.t2}`} style={{ position: 'absolute', left: 18, right: 18, bottom: 104 + insets.bottom, backgroundColor: '#FFFDF5', borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 10, elevation: 6 }}>
+          <T size={13.5} weight="semi" color="#0F172A">{tip.t1}</T>
+          {tip.t2 ? <T size={12.5} color="#334155" style={{ marginTop: 2 }}>{tip.t2}</T> : null}
+        </Pressable>
+      ) : null}
     </View>
   );
 }

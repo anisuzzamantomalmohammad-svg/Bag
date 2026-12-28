@@ -43,7 +43,8 @@ export function useLevel(target, ms = 1100) {
   const v = useRef(new Animated.Value(alive ? 0 : target)).current;
   useEffect(() => {
     if (!alive) { v.setValue(target); return; }
-    if (shown === 0) return;
+    // Not on screen yet: jump straight to the right level, so it's never left at 0.
+    if (shown === 0) { v.setValue(target); return; }
     Animated.timing(v, { toValue: target, duration: ms, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
   }, [target, shown, alive]);
   return v;
@@ -75,11 +76,13 @@ export function Water({ level, color, height, width, on, waveH = 5, ms = 3800, o
 
 // One part of the split as a pool: water up to what you spent (or saved),
 // a dashed line at your aim, a buoy riding the surface.
-export function Pool({ level, aim, color, label, size = 92, warn }) {
+export function Pool({ level, aim, color, label, size = 92, warn, party }) {
   const th = useTheme();
   const on = useMoving();
   const bob = useLoop(on, 1400, { swing: true });
-  const lv = Math.max(0, Math.min(0.97, level));
+  // Over budget always reads as above the aim line, whatever the rounding.
+  const raw = Math.max(0, Math.min(0.97, level));
+  const lv = warn && raw <= aim ? Math.min(0.97, aim + 0.06) : raw;
   const h = size;
   return (
     <View style={{ width: '100%', height: h, borderRadius: 18, overflow: 'hidden', backgroundColor: th.mode === 'dark' ? 'rgba(5,11,26,0.85)' : alpha(th.ink, 0.05), borderWidth: 1, borderColor: th.line }}>
@@ -88,6 +91,17 @@ export function Pool({ level, aim, color, label, size = 92, warn }) {
       <Animated.View style={{ position: 'absolute', right: 14, top: h * (1 - lv) - 12, transform: [{ translateY: bob.interpolate({ inputRange: [0, 1], outputRange: [0, -2] }) }] }}>
         <Svg width={10} height={12}><Path d="M2 11H8L7 5H3Z" fill="#E9878F" /><Circle cx={5} cy={3} r={1.6} fill="#FFE3A6" /></Svg>
       </Animated.View>
+      {/* 2.8: over budget, a swimmer goes under with one hand up; saved past the aim, a yacht party. */}
+      {warn ? (
+        <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 14, top: h * (1 - lv) - 10, transform: [{ translateY: bob.interpolate({ inputRange: [0, 1], outputRange: [0, 3] }) }] }}>
+          <Svg width={22} height={30}><Path d="M11 2 L12 12" stroke="#F4C7A1" strokeWidth={2.2} strokeLinecap="round" /><Circle cx={11} cy={16} r={4.2} fill="#F4C7A1" opacity={0.75} /><Circle cx={17} cy={9} r={1.4} fill="none" stroke="#E0F2FE" strokeWidth={0.8} /><Circle cx={19} cy={4} r={1} fill="none" stroke="#E0F2FE" strokeWidth={0.7} /></Svg>
+        </Animated.View>
+      ) : null}
+      {party ? (
+        <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 8, top: h * (1 - lv) - 22, transform: [{ translateY: bob.interpolate({ inputRange: [0, 1], outputRange: [0, -2] }) }] }}>
+          <Svg width={44} height={26}><Path d="M4 18 L40 18 L35 24 L9 24Z" fill="#F8FAFC" /><Rect x={21} y={2} width={1.2} height={16} fill="#E2E8F0" /><Path d="M22.2 2 L34 15 L22.2 16Z" fill="#FDE68A" /><Circle cx={13} cy={14} r={2} fill="#F472B6" /><Circle cx={29} cy={13} r={2} fill="#60A5FA" /><Circle cx={8} cy={6} r={1} fill="#FDE047" /><Circle cx={38} cy={4} r={1} fill="#34D399" /><Circle cx={30} cy={2} r={0.9} fill="#F472B6" /></Svg>
+        </Animated.View>
+      ) : null}
       {label ? (
         <View style={{ position: 'absolute', left: 0, right: 0, top: Math.min(h - 26, Math.max(6, h * (1 - lv) + 6)), alignItems: 'center' }}>
           <T size={13} weight="semi" color="#FFFFFF" style={{ textShadowColor: 'rgba(0,0,0,0.6)', textShadowRadius: 4 }}>{label}</T>

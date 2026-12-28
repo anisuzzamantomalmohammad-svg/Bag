@@ -181,7 +181,8 @@ export function withGlass(t, glass = 'strong') {
   const base = d ? mix(t.bg, t.ink, 0.07) : '#FFFFFF';
   return {
     ...t,
-    card: rgba(base, d ? 0.84 : 0.9),
+    card: rgba(base, d ? 0.95 : 0.96),
+    solid: base,
     cardBorder: rgba(t.ink, d ? 0.13 : 0.1),
     muted: mix(t.bg, t.ink, d ? 0.9 : 0.82),
     faint: mix(t.bg, t.ink, d ? 0.8 : 0.72),

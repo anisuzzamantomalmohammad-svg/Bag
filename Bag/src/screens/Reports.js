@@ -18,15 +18,17 @@ import { useNav } from '../nav';
 import { Amount, Balance, Bubble, Button, Card, Chip, F, Icon, Row, Seg, Squish, T, useTheme, Press as Pressable } from '../ui/kit';
 import { TabTint } from '../ui/parts';
 import { Budgets, Goals } from './Plan';
+import { CrewPage } from './Crew';
 import { alpha, catColor, tint } from '../lib/look';
 import { accountBalance, balanceAtMonthEnds, categoryTotals, compareStretch, displayName, itemEffect, itemRecord, live, liveRecords, moneyLines, monthlySeries, openingHome, totalBalance, upcomingUntil, weeklySeries } from '../lib/ledger';
 import { MONTHS, addDays, addMonths, fmtDate, fmtShort, lastDayOfMonth, monthLabel, parseYmd, periodOf, today } from '../lib/dates';
 import { fmtApprox, round2 } from '../lib/money';
 import { jars, monthRecap, savedIn, savedLine, stretchStats } from '../lib/plan';
 import { splitOf } from '../lib/split';
-import { Appear, Backdrop, Tilt, useShown } from '../ui/live';
+import { Appear, Backdrop, Tilt, useShown, useWorldScroll } from '../ui/live';
 import { BalloonScene, Bridge, CityScene, JarScene } from '../ui/scenes';
 import { abroadSummary } from '../lib/abroad';
+import { mixHex } from '../ui/worlds';
 
 const short = (s) => { const d = parseYmd(s); return `${d.getDate()} ${MONTHS[d.getMonth()]}`; };
 
@@ -71,6 +73,7 @@ export default function Reports({ nonce, seg: startSeg, recap: startRecap, story
   const nav = useNav();
   const th = useTheme();
   const insets = useSafeAreaInsets();
+  const [scrollY, onScroll] = useWorldScroll();
   const { data, flows } = app;
   // Week, month or year; "All time" is the last step of Year.
   const view = data.reportsView === 'weekly' ? 'weekly' : data.reportsView === 'yearly' || data.reportsView === 'cumulative' ? 'yearly' : 'monthly';
@@ -365,6 +368,12 @@ export default function Reports({ nonce, seg: startSeg, recap: startRecap, story
         <T size={13} color={th.in}>{app.money(point.income, { plus: true })} in</T>
         <T size={13} color={th.out}>{app.money(-point.expense)} out</T>
       </View>
+      {sum.openingIn || sum.other ? (
+        <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 14, flexWrap: 'wrap' }}>
+          {sum.openingIn ? <T size={12} color={th.muted}>{app.money(sum.openingIn, { plus: true })} opening balances</T> : null}
+          {sum.other ? <T size={12} color={th.muted}>{app.money(sum.other, { plus: sum.other > 0 })} lent / paid back</T> : null}
+        </View>
+      ) : null}
       <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
         <T size={13} color={th.muted}>{sum.current ? 'Now' : fmtShort(pTo)}</T>
         <T size={14} weight="semi">{app.money(sum.end)}</T>
@@ -382,11 +391,24 @@ export default function Reports({ nonce, seg: startSeg, recap: startRecap, story
   return (
     <View style={{ flex: 1, backgroundColor: th.bg }}>
       <TabTint tab="Reports" />
-      <Backdrop world={tab === 'spending' ? 'city' : tab === 'budgets' ? 'harbour' : tab === 'savings' || tab === 'goals' ? 'alps' : 'sunset'} />
-      <View style={{ paddingLeft: 20, paddingTop: insets.top + 10, paddingBottom: 6 }}><T size={28} serif>Reports</T></View>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 120 + insets.bottom, gap: 14 }}>
-        <Seg items={[{ id: 'overview', label: 'Overview' }, { id: 'spending', label: 'Spending' }, { id: 'budgets', label: 'Budgets' }, { id: 'savings', label: 'Savings' }]} value={tab === 'goals' ? 'savings' : tab} onChange={setTab} />
-        {tab === 'budgets' ? <Budgets /> : tab === 'goals' || tab === 'savings' ? <><SavingsReport /><Goals /></> : tab === 'overview' ? (
+      <Backdrop scroll={scrollY} world={tab === 'spending' ? 'city' : tab === 'budgets' ? 'harbour' : tab === 'savings' || tab === 'goals' ? 'alps' : 'sunset'} />
+      <View style={{ paddingLeft: 20, paddingRight: 16, paddingTop: insets.top + 10, paddingBottom: 6, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <T size={28} serif>Reports</T>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          {[['savings', '🫙', 'Savings'], ['crew', '🐢', 'Crew']].map(([id, e, lab]) => {
+            const on = tab === id || (id === 'savings' && tab === 'goals');
+            return (
+              <Squish key={id} onPress={() => setTab(id)} accessibilityLabel={lab} style={{ alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10, height: 44, borderRadius: 14, backgroundColor: on ? alpha(th.gold || '#F2C977', 0.28) : th.card, borderWidth: 1, borderColor: on ? (th.gold || '#F2C977') : th.line }}>
+                <T size={15}>{e}</T>
+                <T size={10.5} weight="semi" color={on ? th.ink : th.muted}>{lab}</T>
+              </Squish>
+            );
+          })}
+        </View>
+      </View>
+      <ScrollView onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 120 + insets.bottom, gap: 14 }}>
+        <Seg items={[{ id: 'overview', label: 'Overview' }, { id: 'spending', label: 'Spending' }, { id: 'budgets', label: 'Budgets' }]} value={tab} onChange={setTab} />
+        {tab === 'crew' ? <CrewPage /> : tab === 'budgets' ? <Budgets /> : tab === 'goals' || tab === 'savings' ? <><SavingsReport /><Goals /></> : tab === 'overview' ? (
           <>
             {/* 2.7: last month's story and the year report. */}
             <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -403,7 +425,7 @@ export default function Reports({ nonce, seg: startSeg, recap: startRecap, story
             {recap ? <RecapCard month={recap} onClose={() => setRecap(null)} onSee={() => { setPick(recap); setRecap(null); if (view !== 'monthly') setView('monthly'); }} /> : null}
             {periodBar}
             {keptCard}
-            <Appear delay={60}><Tilt depth={0.6}><MoneyGraph saved={savedPts} lines={lines} word={view === 'weekly' ? 'this week' : view === 'yearly' ? (allTime ? `since ${fmtShort(first)}` : 'this year') : 'this month'} total={allTime} money={app.money} motion={!data.reduceMotion} /></Tilt></Appear>
+            <Appear delay={60}><Tilt depth={0.6}><View style={{ backgroundColor: th.card, borderRadius: 18, padding: 12, borderWidth: StyleSheet.hairlineWidth, borderColor: th.line }}><MoneyGraph saved={savedPts} lines={lines} word={view === 'weekly' ? 'this week' : view === 'yearly' ? (allTime ? `since ${fmtShort(first)}` : 'this year') : 'this month'} total={allTime} money={app.money} motion={!data.reduceMotion} /></View></Tilt></Appear>
             {compared ? <>{head('COMPARED')}{compared}</> : null}
             {trend}
             {head(`THE ${allTime ? 'WHOLE TIME' : unit.toUpperCase()} IN ONE LINE`)}
@@ -587,10 +609,11 @@ function MoneyGraph({ lines, word, total, money, motion, saved }) {
   return (
     <View>
       <View style={{ flexDirection: 'row', gap: 8 }}>
-        <KeyCard color={th.lineIn} label={lines.carried ? `In (${money(lines.carried, { decimals: 0, plus: lines.carried > 0 })} carried)` : total ? 'In, with opening' : 'In'} value={money(lines.in)} />
+        <KeyCard color={th.lineIn} label="Cash in" value={money(lines.cashIn)} />
         <KeyCard color={th.out} label="Spent" value={money(lines.out)} />
         {saved ? <KeyCard color={th.gold} label="Into jars" value={money(saved.saved, { plus: saved.saved > 0 })} /> : null}
       </View>
+      {round2(lines.carried + lines.opening) !== 0 ? <T size={11.5} color={th.faint} style={{ marginTop: 5 }}>{`The blue line also starts with ${money(round2(lines.carried + lines.opening))} you already had${lines.opening ? ' (opening balances)' : ''}.`}</T> : null}
       <Pressable onPress={() => setOpen(!open)} accessibilityRole="button" accessibilityLabel={`Money in ${money(lines.in)} and money out ${money(lines.out)}. The gap, ${money(lines.gap)}, is what you have. Tap for details.`} onLayout={(e) => setW(e.nativeEvent.layout.width)} style={{ height: H, marginTop: 6 }}>
         {g ? (
           <Svg width={w} height={H}>
@@ -639,7 +662,7 @@ function MoneyGraph({ lines, word, total, money, motion, saved }) {
 function KeyCard({ color, label, value }) {
   const th = useTheme();
   return (
-    <View style={{ flex: 1, borderRadius: 16, paddingVertical: 9, paddingHorizontal: 8, alignItems: 'center', backgroundColor: alpha(color, 0.12) }}>
+    <View style={{ flex: 1, borderRadius: 16, paddingVertical: 9, paddingHorizontal: 8, alignItems: 'center', backgroundColor: th.solid ? mixHex(th.solid, color, 0.12) : alpha(color, 0.1) }}>
       <View style={{ width: 16, height: 3, borderRadius: 2, backgroundColor: color, marginBottom: 5 }} />
       <T size={10.5} color={th.muted} center numberOfLines={1}>{label}</T>
       <T serif size={18} color={tint(color, th.mode === 'dark' ? 0.3 : -0.3)}>{value}</T>

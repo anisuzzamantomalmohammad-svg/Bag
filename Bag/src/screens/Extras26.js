@@ -14,6 +14,7 @@ import { live } from '../lib/ledger';
 import { backupAge, billsWentUp, parseBankCsv, paydayPlan, planBankImport, recapYear, subscriptions, wantStreak, yearRecap, yearlyBills } from '../lib/more26';
 import { newId } from '../lib/ids';
 import { Campfire, Orbits } from '../ui/scenes';
+import { mixHex } from '../ui/worlds';
 
 const m0 = (n) => fmt(n, { decimals: 0 });
 
@@ -182,7 +183,7 @@ export function Notes26() {
         </Note>
       ) : null}
       {streak.now >= 2 ? (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12, minHeight: 40, paddingHorizontal: 14, borderRadius: 14, backgroundColor: alpha(th.gold || '#F5C35B', 0.12) }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12, minHeight: 40, paddingHorizontal: 14, borderRadius: 14, backgroundColor: th.solid ? mixHex(th.solid, th.gold || '#F5C35B', 0.12) : alpha(th.gold || '#F5C35B', 0.12) }}>
           <View style={{ width: 34, height: 34, overflow: 'hidden' }}><View style={{ transform: [{ scale: 0.62 }], marginLeft: -11, marginTop: -11 }}><Campfire days={streak.now} /></View></View>
           <T size={13.5} style={{ flex: 1 }}><T size={13.5} weight="semi">{streak.now} days, no wants</T>{streak.best > streak.now ? <T size={12.5} color={th.faint}> · best this month: {streak.best}</T> : streak.now >= 3 ? <T size={12.5} color={th.faint}> · your best this month</T> : null}</T>
         </View>

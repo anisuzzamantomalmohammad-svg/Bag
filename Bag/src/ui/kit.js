@@ -1,7 +1,7 @@
 // Shared building blocks: text, cards, rows, chips, switches, buttons,
 // inputs, sheets and the toast. Everything reads the theme, so light, dark
 // and the accent colour come for free.
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, BackHandler, Easing, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
@@ -43,6 +43,10 @@ export const DISPLAY = {
 };
 export const displayFont = (th, strong) => (DISPLAY[(th && th.font) || 'fraunces'] || DISPLAY.fraunces)[strong ? 1 : 0];
 
+// 2.7.1: a soft halo behind every line of text, so it reads over the worlds.
+const HALO_DARK = { textShadowColor: 'rgba(0,0,0,0.85)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 6 };
+const HALO_LIGHT = { textShadowColor: 'rgba(255,255,255,0.9)', textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 6 };
+
 export function T({ size = 15, weight = 'regular', color, center, style, children, serif, ...rest }) {
   const th = useTheme();
   // Unbounded runs wide, so its titles and numbers come down a little.
@@ -52,7 +56,7 @@ export function T({ size = 15, weight = 'regular', color, center, style, childre
     <Text
       allowFontScaling
       {...rest}
-      style={[{ fontFamily: fam, fontSize: size * wide * (th.textScale || 1), color: color || th.ink, textAlign: center ? 'center' : undefined, lineHeight: size * wide * (th.textScale || 1) * 1.35 }, style]}
+      style={[{ fontFamily: fam, fontSize: size * wide * (th.textScale || 1), color: color || th.ink, textAlign: center ? 'center' : undefined, lineHeight: size * wide * (th.textScale || 1) * 1.35, ...(th.mode === 'light' ? HALO_LIGHT : HALO_DARK) }, style]}
     >
       {children}
     </Text>
@@ -409,12 +413,15 @@ export function Screen({ title, back = true, onBack, right, children, footer, bi
   const th = useTheme();
   const insets = useSafeAreaInsets();
   const kb = useKeyboardGap();
+  // 2.7.1: the world fades as you scroll, so the page reads on a calm colour.
+  const scrollY = useRef(new Animated.Value(0)).current;
+  const onScroll = useMemo(() => Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: false }), []);
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: th.bg, paddingTop: insets.top, paddingBottom: kb }}>
-      {back !== 'close' && ScreenBack.C ? <ScreenBack.C world={world || 'harbour'} /> : null}
+      {back !== 'close' && ScreenBack.C ? <ScreenBack.C world={world || 'harbour'} scroll={scrollY} /> : null}
       {title !== undefined ? <Header title={title} back={back} onBack={onBack} right={right} big={big} /> : null}
       {scroll ? (
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[{ paddingHorizontal: 16, paddingBottom: (footer ? 16 : 32) + (back ? insets.bottom : 0), gap: 12 }, contentStyle]}>
+        <ScrollView keyboardShouldPersistTaps="handled" onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={[{ paddingHorizontal: 16, paddingBottom: (footer ? 16 : 32) + (back ? insets.bottom : 0), gap: 12 }, contentStyle]}>
           {children}
         </ScrollView>
       ) : (

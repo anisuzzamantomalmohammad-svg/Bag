@@ -111,6 +111,8 @@ export function yearReportHtml(data, year, { part = 'both', now, homePerUnit, na
     const names = ['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays'];
     const topD = dow.indexOf(Math.max(...dow));
     sections.push({ t: 'Habits', h: `<p>${noSpend} no-spend days (nothing spent on wants), with a best run of ${best} days in a row. ${names[topD]} cost the most, leaving out repeats like rent.</p>${table(['Day', 'Spent over the year'], dow.map((v, i) => [names[i], m(round2(v))]))}` });
+    // The year in the harbour: the same numbers, told by the crew (after the numbers, never instead of them).
+    sections.push({ t: 'The year in the harbour', h: `<p>The numbers above, as the crew on Home saw them.</p><p><b>Kai</b> brought in ${m(inc)}. <b>Toru</b> carried the bills first, every time. ${kept >= 0 ? `You kept ${m(kept)}, so the harbour ended the year higher than it started.` : `You overspent by ${m(-kept)}, and <b>Doom</b> came by more than once.`} <b>Raven</b> built the sandcastle ${noSpend} levels in all, one for each no-spend day, with a best run of ${best} days.</p>` });
   }
 
   // Appendix A: every record.

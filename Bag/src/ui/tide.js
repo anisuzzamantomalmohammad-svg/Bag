@@ -68,7 +68,7 @@ const WAVE = [
   { a: [1.4, 0.5], k: [0.024, 0.065], w: [0.5, -0.7] },
 ];
 
-export default function Tide({ line, ticks = [], onScrub, money, motion = true, alive = true, shown = 1, period = false, details = false, onTap, height, gold = null, periodWord = 'week' }) {
+export default function Tide({ line, ticks = [], onScrub, money, motion = true, alive = true, shown = 1, period = false, details = false, onTap, height, gold = null, periodWord = 'week', overlay = null }) {
   const H = height || 180;
   const th = useTheme();
   const [w, setW] = useState(0);
@@ -249,6 +249,7 @@ export default function Tide({ line, ticks = [], onScrub, money, motion = true, 
               {txt('zero', 4, g.y(0) - 4, '0', th.out, 'start')}
             </G>
           ) : null}
+          {overlay ? overlay({ g, layers, t, w, H }) : null}
           <Path d={smoothPath(layers[0])} fill="none" stroke={dark ? '#9CC2FF' : col.top} strokeWidth={6} strokeOpacity={0.18} />
           <Path d={smoothPath(layers[0])} fill="none" stroke={dark ? '#D8E7FF' : col.top} strokeWidth={1.6} />
           {period ? <Path d={smoothPath(layers[1])} fill="none" stroke={col.top} strokeOpacity={0.4} strokeWidth={1} /> : null}

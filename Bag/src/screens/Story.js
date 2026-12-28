@@ -40,12 +40,12 @@ export default function Story({ month }) {
   const name = monthLabel(m, true).split(' ')[0];
   const topCat = x.top[0] && x.top[0].cat ? x.top[0] : null;
   const slides = [
-    { world: 'sea', kicker: 'Your month in Bag', title: monthLabel(m, true), body: `${x.days} days. Tap to go on.` },
-    { world: 'city', kicker: 'In the city', title: 'You spent', big: money(x.expense), body: extra.topDay ? `Your tallest day was ${parseYmd(extra.topDay.date).getDate()} ${name}: ${money(extra.topDay.v)}.` : 'No spending this month.' },
-    { world: 'sunset', kicker: x.kept >= 0 ? 'The balloon rose' : 'The balloon dipped', title: x.kept >= 0 ? 'You kept' : 'You overspent', big: money(Math.abs(x.kept)), tone: x.kept >= 0 ? 'in' : 'out', body: `${money(x.income)} came in and ${money(x.expense)} went out.` },
-    { world: 'alps', kicker: 'Under the aurora', title: 'Into the jars', big: money(x.jars), tone: 'gold', body: sp.pay > 0 ? `Your aim was ${money(sp.target.savings)} (${sp.aim.savings}% of pay).` : 'Set your pay in Your split to see your aim.' },
-    { world: 'space', kicker: 'Stars this month', title: 'No-spend days', big: `${x.noSpend} ★`, tone: 'gold', body: `Days with nothing spent on wants, out of ${x.days}.` },
-    { world: 'forest', kicker: 'By the campfire', title: topCat ? `${topCat.cat.emoji} ${topCat.cat.name} was ${topCat.pct}%` : 'Your best streak', big: `${extra.best} ${extra.best === 1 ? 'day' : 'days'}`, body: 'Your longest run with no wants.', share: true },
+    { world: 'sea', kicker: 'Your month in Bag', title: monthLabel(m, true), body: `${x.days} days. Tap to go on.`, crew: 'Toru, Kai and the crew tell it after the numbers.' },
+    { world: 'city', kicker: 'In the city', title: 'You spent', big: money(x.expense), body: extra.topDay ? `Your tallest day was ${parseYmd(extra.topDay.date).getDate()} ${name}: ${money(extra.topDay.v)}.` : 'No spending this month.', crew: 'Zara pushed the trolley through the city all month.' },
+    { world: 'sunset', kicker: x.kept >= 0 ? 'The balloon rose' : 'The balloon dipped', title: x.kept >= 0 ? 'You kept' : 'You overspent', big: money(Math.abs(x.kept)), tone: x.kept >= 0 ? 'in' : 'out', body: `${money(x.income)} came in and ${money(x.expense)} went out.`, crew: x.kept >= 0 ? 'Kai brought the pay boats in, and Toru kept the bills in his shell.' : 'Doom came by. Toru held on to the bills.' },
+    { world: 'alps', kicker: 'Under the aurora', title: 'Into the jars', big: money(x.jars), tone: 'gold', body: sp.pay > 0 ? `Your aim was ${money(sp.target.savings)} (${sp.aim.savings}% of pay).` : 'Set your pay in Your split to see your aim.', crew: 'Kenzo buried it in the sand, in the treasure chest.' },
+    { world: 'space', kicker: 'Stars this month', title: 'No-spend days', big: `${x.noSpend} ★`, tone: 'gold', body: `Days with nothing spent on wants, out of ${x.days}.`, crew: 'Raven added a level to the sandcastle for each one.' },
+    { world: 'forest', kicker: 'By the campfire', title: topCat ? `${topCat.cat.emoji} ${topCat.cat.name} was ${topCat.pct}%` : 'Your best streak', big: `${extra.best} ${extra.best === 1 ? 'day' : 'days'}`, body: 'Your longest run with no wants.', share: true, crew: 'Raven and the cat kept the streak going.' },
   ];
   const [i, setI] = useState(0);
   const prog = useRef(new Animated.Value(0)).current;
@@ -82,6 +82,7 @@ export default function Story({ month }) {
         <T serif size={26} color="#FFFFFF" center style={{ marginTop: 6 }}>{s.title}</T>
         {s.big ? <T serif size={50} color={color} center style={{ marginTop: 10, lineHeight: 60 }}>{s.big}</T> : null}
         <T size={15} color="#E6ECF5" center style={{ marginTop: 12, maxWidth: 300 }}>{s.body}</T>
+        {s.crew ? <T size={12.5} color="#B9C6DA" center style={{ marginTop: 10, maxWidth: 300, fontStyle: 'italic' }}>{s.crew}</T> : null}
         {s.share ? <Button label="Share" icon="share" kind="secondary" onPress={share} style={{ marginTop: 22, minWidth: 160 }} /> : null}
       </View>
     </View>

@@ -114,8 +114,8 @@ const WORLDS = {
           </Defs>
           <Rect width="360" height="740" fill="url(#wsA)" />
           {L < 0.5 ? stars(16, 300, 1, 1 - L * 2) : null}
-          {by < 330 ? <Circle cx={bx} cy={by} r="46" fill="url(#wsG)" opacity="0.7" /> : null}
-          {by < 330 ? <Circle cx={bx} cy={by} r={day ? 12 : 8} fill={day ? '#FFE3A6' : '#F4F1E4'} opacity="0.85" /> : null}
+          {/* Only a faint glow where the sun or moon is, so nothing bright sits behind text. */}
+          {by < 330 ? <Circle cx={bx} cy={by} r="46" fill="url(#wsG)" opacity="0.3" /> : null}
           <Path d="M0 338Q40 326 70 334T130 336V340H0Z" fill={mixHex(water, '#000000', 0.35)} />
           <Path d="M230 340Q260 330 290 336T360 334V340H230Z" fill={mixHex(water, '#000000', 0.3)} />
           <G transform="translate(326 340)">
@@ -433,7 +433,7 @@ function Shooting({ k, on }) {
 export const WORLD_NAMES = Object.keys(WORLDS);
 
 // name: which world. dark: the screen's colours are dark. on: things may move.
-export function World({ name = 'sea', dark = true, on = true, ground }) {
+export function World({ name = 'sea', dark = true, on = true, ground, scroll }) {
   const { width: W, height: H } = useWindowDimensions();
   const hour = useHour();
   const L = daylight(hour);
@@ -448,6 +448,8 @@ export function World({ name = 'sea', dark = true, on = true, ground }) {
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
       <Svg width={W} height={H} viewBox="0 0 360 740" preserveAspectRatio="xMidYMid slice" style={!dark ? { opacity: 0.55 } : null}>{still}</Svg>
       <View pointerEvents="none" style={[StyleSheet.absoluteFill, !dark ? { opacity: 0.5 } : null]}>{w.move(k, on, c, L)}</View>
+      {/* 2.7.1: the whole world stays, a touch dimmer, so text on top of it reads. */}
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: ground || (dark ? '#050B1A' : '#EAF0FB'), opacity: dark ? 0.3 : 0.35 }]} />
       {/* Darker at the very top and bottom, so the header and tab bar read clearly. */}
       <Svg pointerEvents="none" width={W} height={H} style={StyleSheet.absoluteFill}>
         <Defs>

@@ -1,6 +1,6 @@
 {
   "name": "bag",
-  "version": "1.0.1",
+  "version": "2.8.0",
   "main": "index.js",
   "private": true,
   "scripts": {

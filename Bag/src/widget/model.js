@@ -195,7 +195,7 @@ export function widgetModel(data, { now = todayYmd(), view = 'month', homePerUni
     wantsText: wantsLeft === null ? null : n(wantsLeft, { decimals: 0 }),
     smallShows: (w.small === 'wants' && wantsLeft !== null) ? 'wants' : 'spend',
     underValueText: underValue === null ? null : under === 'perday' ? `≈ ${n(underValue, { decimals: 0 })}` : n(underValue),
-    marginText: margin.on ? `🛡 ${n(margin.amount, { decimals: 0 })} aside` : null,
+    marginText: margin.on ? `🐢 ${n(margin.amount, { decimals: 0 })} aside` : null,
     gold,
     jarTotal,
     jarText: n(jarTotal),

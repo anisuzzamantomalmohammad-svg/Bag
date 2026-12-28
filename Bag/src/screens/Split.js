@@ -65,7 +65,7 @@ export function SplitCard() {
           const vs = d1 === null ? null : Math.abs(d1) < 1 ? `same as ${prevName}` : `${d1 > 0 ? '▲' : '▼'} ${money(Math.abs(d1), { decimals: 0 })} vs ${prevName}`;
           return (
             <Pressable key={key} onPress={() => nav.push('part', { part: key, per, k })} accessibilityRole="button" accessibilityLabel={`${label}: ${money(v)}, ${note}. Open its records`} style={{ flex: 1, gap: 4 }}>
-              <Pool level={s.pay ? v / s.pay : 0} aim={aim[key] / 100} color={colors[key]} warn={over && !isSave} label={money(v, { decimals: 0 })} />
+              <Pool level={t > 0 ? (v / t) * 0.6 : 0} aim={0.6} color={colors[key]} warn={over && !isSave} party={isSave && s.pay > 0 && v >= t && t > 0} label={money(v, { decimals: 0 })} />
               <T size={13} weight="semi" numberOfLines={1}>{label}</T>
               <T size={11.5} color={over ? (isSave ? th.warn : th.out) : th.in} numberOfLines={2}>{note}</T>
               {vs ? <T size={11} color={th.faint} numberOfLines={2}>{vs}</T> : null}

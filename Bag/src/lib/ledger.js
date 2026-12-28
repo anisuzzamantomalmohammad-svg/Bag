@@ -613,8 +613,9 @@ export function moneyLines(data, { flows = allFlows(data), from, to, carried = 0
     if (f.count === 'income') inDay[f.date] = (inDay[f.date] || 0) + f.home;
     else if (f.count === 'expense') outDay[f.date] = (outDay[f.date] || 0) - f.home;
   });
+  let opening = 0;
   live(data.accounts).forEach((a) => {
-    if (a.openingDate && a.openingDate >= from && a.openingDate <= to) inDay[a.openingDate] = (inDay[a.openingDate] || 0) + openingHome(a);
+    if (a.openingDate && a.openingDate >= from && a.openingDate <= to) { inDay[a.openingDate] = (inDay[a.openingDate] || 0) + openingHome(a); opening += openingHome(a); }
   });
   const pts = [];
   let i = carried;
@@ -626,7 +627,8 @@ export function moneyLines(data, { flows = allFlows(data), from, to, carried = 0
     if (!cross && o > i + 0.004 && i > 0) cross = d;
     pts.push({ date: d, in: round2(i), out: round2(o) });
   }
-  return { pts, carried: round2(carried), in: round2(i), out: round2(o), gap: round2(i - o), cross };
+  // cashIn: only real cash in, the same figure Reports shows everywhere else.
+  return { pts, carried: round2(carried), opening: round2(opening), cashIn: round2(i - carried - opening), in: round2(i), out: round2(o), gap: round2(i - o), cross };
 }
 
 // A record that looks like this new one: same kind, day, amount and name.

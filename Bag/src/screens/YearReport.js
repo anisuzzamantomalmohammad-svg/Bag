@@ -52,7 +52,7 @@ export default function YearReport() {
             <Row first label="1. Summary" sub="In, out, kept, accounts at the start and end, best and worst month" chevron={false} />
             <Row label="2. Month by month" sub="A chart and a table" chevron={false} />
             <Row label="3. Categories" sub="Totals, shares and each month" chevron={false} />
-            <Row label="4–11. Split, budgets, accounts, debts, subscriptions, shops, transfers, habits" chevron={false} />
+            <Row label="4–12. Split, budgets, accounts, debts, subscriptions, shops, transfers, habits, the year in the harbour" chevron={false} />
           </>
         ) : null}
         {part !== 'analytics' ? <Row first={part === 'records'} label="Appendix A. Every record" sub={`${count} records in ${year}, month by month, items and notes underneath`} chevron={false} /> : null}

@@ -122,6 +122,13 @@ export const DEFAULTS = {
   hideAmounts: false,
   worlds: true, // the moving world behind each screen
   storySeen: null, // the month whose story you've seen
+  // 2.8, this phone only: the harbour on Home
+  activity: 'mid', // low | mid | high: how many crew and people, how much moves
+  holidayDeco: true,
+  doomBeaten: 0, // times Doom was pushed back (his cracks)
+  doomAwayUntil: null, // after 5, he stays away until this date
+  giftOpened: 0, // the record milestone whose gift you opened
+  toruScarf: false,
   // 2.7, synced
   ritual: {}, // pay record id -> { stepId: record id or true }
 };
