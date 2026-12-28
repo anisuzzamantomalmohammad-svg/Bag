@@ -778,8 +778,8 @@ export default function Home() {
   const crewCap = act === 'low' ? 2 : act === 'high' ? 6 : 4;
   // The harbour always shows; Moving worlds off or Reduce motion just keeps it still.
   const sceneOn = true;
-  const fps = !motion || data.worlds === false ? 0 : act === 'low' ? 0 : act === 'high' ? 16 : 10;
-  const sceneT = useClock(fps, alive && shownTab !== 0);
+  const fps = !motion || data.worlds === false ? 0 : act === 'low' ? 0 : act === 'high' ? 12 : 8;
+  const sceneOnScreen = alive && shownTab !== 0;
   const place = useMemo(() => placeOf(), []);
   const [clock, setClock] = useState(() => new Date());
   useEffect(() => { const id = setInterval(() => setClock(new Date()), 60000); return () => clearInterval(id); }, []);
@@ -889,7 +889,7 @@ export default function Home() {
         {/* 2.8: the harbour city, behind the header and the tide (absolute, so it scrolls with them). */}
         {sceneOn && tideBox && !pinned ? (
           <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, top: 0, width: winW, height: tideBox.y + tideBox.h }}>
-            <HarbourBack w={winW} h={tideBox.y + tideBox.h} base={tideBox.y + 6} t={sceneT} ctx={harbourCtx} onTap={onTap} />
+            <HarbourBack w={winW} h={tideBox.y + tideBox.h} base={tideBox.y + 6} fps={fps} on={sceneOnScreen} ctx={harbourCtx} onTap={onTap} />
           </View>
         ) : null}
         <View pointerEvents="box-none" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 40 }}>
@@ -952,9 +952,9 @@ export default function Home() {
             </View>
 
             <View onLayout={(e) => { const { y, height: hh } = e.nativeEvent.layout; if (!tideBox || Math.abs(tideBox.y - y) > 1 || Math.abs(tideBox.h - hh) > 1) setTideBox({ y, h: hh }); }} style={{ marginHorizontal: -18, marginTop: 2 }}>
-              <Tide overlay={sceneOn ? (a) => seaLife({ ...a, t: sceneT, ctx: lifeCtx, onTap }) : null} line={line} ticks={ticks} money={money} motion={motion} alive={alive && shownTab !== 0} shown={shownTab} onScrub={setScrub} period={two} periodWord={period} details={details} onTap={toggleDetails} height={176} gold={gold} />
+              <Tide overlay={sceneOn ? (a) => seaLife({ ...a, ctx: lifeCtx, onTap }) : null} line={line} ticks={ticks} money={money} motion={motion} alive={alive && shownTab !== 0} shown={shownTab} onScrub={setScrub} period={two} periodWord={period} details={details} onTap={toggleDetails} height={176} gold={gold} />
             </View>
-            {sceneOn ? <View style={{ marginHorizontal: -18 }}><Promenade w={winW} t={sceneT} ctx={promCtx} crew={crewShown} onTap={onTap} /></View> : null}
+            {sceneOn ? <View style={{ marginHorizontal: -18 }}><Promenade w={winW} fps={fps} on={sceneOnScreen} ctx={promCtx} crew={crewShown} onTap={onTap} /></View> : null}
             {two || gold ? (
               <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 14, flexWrap: 'wrap' }}>
                 {two ? <Legend color={th.lineA} label="With carried in" /> : null}

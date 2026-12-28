@@ -164,7 +164,7 @@ function StaticBack({ w, h, base, S, night, rainy, storm, snow, quiet, ghosts, h
   const lamps = Math.round(w / 56) + 1;
   for (let l = 0; l < lamps; l += 1) {
     const lx = 12 + l * 56;
-    if (night > 0.2) els.push(<Circle key={`lg${l}`} cx={lx} cy={base - 2} r={16} fill="#FFD58A" opacity={0.16 * night} />);
+    if (night > 0.2) els.push(<Circle key={`lg${l}`} cx={lx} cy={base - 2} r={9} fill="#FFD58A" opacity={0.12 * night} />);
     els.push(<Line key={`lp${l}`} x1={lx} y1={base - 2} x2={lx} y2={base + 16} stroke="#3A4466" strokeWidth={1.4} />);
     els.push(<Circle key={`lh${l}`} cx={lx} cy={base - 3} r={2} fill={night > 0.2 ? '#FFE6A8' : '#94A3B8'} />);
     if (holiday === 'eid' || holiday === 'diwali' || holiday === 'lunar') els.push(<Ellipse key={`ln${l}`} cx={lx + 10} cy={base - 1} rx={2.6} ry={3.4} fill={holiday === 'eid' ? '#F4C64E' : holiday === 'diwali' ? '#F97316' : '#DC2626'} />);
@@ -205,7 +205,9 @@ function StaticBack({ w, h, base, S, night, rainy, storm, snow, quiet, ghosts, h
 // The sky, city, road and far harbour. `base` is where the road runs
 // (just above the water). `ctx` carries what the picture shows; every
 // object you can tap calls onTap(title, words).
-export function HarbourBack({ w, h, base, t, ctx, onTap }) {
+// Each layer keeps its own clock, so Home itself never re-renders for the animation.
+export const HarbourBack = React.memo(function HarbourBack({ w, h, base, fps, on, ctx, onTap }) {
+  const t = useClock(fps, on);
   const { hour, sun, mood, snow, holiday, quiet, ghosts, cracks, goalLit, monday, crowd, shop, monthPart } = ctx;
   const sh = skyHour(hour, sun);
   const S = skyAt(sh);
@@ -348,7 +350,7 @@ export function HarbourBack({ w, h, base, t, ctx, onTap }) {
       <Svg width={w} height={h} style={{ position: 'absolute', left: 0, top: 0 }}>{els}</Svg>
     </View>
   );
-}
+});
 
 /* ------------------------------ sea life (drawn inside the tide) ------------------------------ */
 
@@ -503,7 +505,8 @@ const CREW_LOOK = {
   raven: (k) => body('#4338CA', 3, '#1E1B4B', [<G key="cat" transform="translate(9 -2)"><Ellipse rx={3.6} ry={2.4} fill="#6366F1" /><Circle cx={-3} cy={-2.6} r={2.2} fill="#6366F1" /></G>]),
 };
 
-export function Promenade({ w, height = 70, t, ctx, crew, onTap }) {
+export const Promenade = React.memo(function Promenade({ w, height = 70, fps, on, ctx, crew, onTap }) {
+  const t = useClock(fps, on);
   const PY = 6;
   const lane = PY + 30;
   const lane2 = PY + 52;
@@ -577,4 +580,4 @@ export function Promenade({ w, height = 70, t, ctx, crew, onTap }) {
     els.push(<G key="gift" transform={`translate(${w / 2} ${by})`} onPress={ctx.openGift}><Rect x={-6} y={-6} width={12} height={10} fill="#E11D48" /><Rect x={-1} y={-6} width={2} height={10} fill="#FDE047" /><Rect x={-7} y={-8} width={14} height={3} fill="#BE123C" /></G>);
   }
   return <Svg width={w} height={height}>{els}</Svg>;
-}
+});
