@@ -776,8 +776,9 @@ export default function Home() {
   const { width: winW } = useWindowDimensions();
   const act = ['low', 'mid', 'high'].includes(data.activity) ? data.activity : 'mid';
   const crewCap = act === 'low' ? 2 : act === 'high' ? 6 : 4;
-  const sceneOn = data.worlds !== false;
-  const fps = !motion || !sceneOn ? 0 : act === 'low' ? 0 : act === 'high' ? 16 : 10;
+  // The harbour always shows; Moving worlds off or Reduce motion just keeps it still.
+  const sceneOn = true;
+  const fps = !motion || data.worlds === false ? 0 : act === 'low' ? 0 : act === 'high' ? 16 : 10;
   const sceneT = useClock(fps, alive && shownTab !== 0);
   const place = useMemo(() => placeOf(), []);
   const [clock, setClock] = useState(() => new Date());
