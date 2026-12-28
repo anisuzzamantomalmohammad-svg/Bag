@@ -45,5 +45,8 @@
     "react-native-svg": "15.12.1",
     "react-native-web": "~0.21.0",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  },
+  "resolutions": {
+    "sax": "1.4.1"
   }
 }
