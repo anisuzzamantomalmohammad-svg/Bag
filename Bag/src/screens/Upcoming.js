@@ -255,7 +255,7 @@ export default function Upcoming({ nonce, day: startDay, filter: startFilter }) 
   return (
     <View style={{ flex: 1, backgroundColor: th.bg }}>
       <TabTint tab="Upcoming" />
-      <Backdrop world={'dawn'} scroll={scrollY} />
+      <Backdrop world={'dawn'} scroll={scrollY} still />
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 20, paddingRight: 12, paddingTop: insets.top + 10, paddingBottom: 6 }}>
         <T size={28} serif style={{ flex: 1 }}>Upcoming</T>
       </View>

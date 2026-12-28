@@ -16,7 +16,7 @@ export function useSceneRun(data) {
   const alive = useAlive();
   const shown = useShown();
   const act = ['low', 'mid', 'high'].includes(data.activity) ? data.activity : 'mid';
-  const fps = data.reduceMotion || data.worlds === false || act === 'low' ? 0 : act === 'high' ? 12 : 8;
+  const fps = data.reduceMotion || data.worlds === false || act === 'low' ? 0 : act === 'high' ? 10 : 6;
   return { w: width, fps, on: alive && shown !== 0 };
 }
 

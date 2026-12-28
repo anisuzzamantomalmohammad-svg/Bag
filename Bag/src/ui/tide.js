@@ -53,7 +53,7 @@ function useWaves(on) {
     let last = 0;
     const step = () => {
       const now = Date.now();
-      if (now - last > 66) { last = now; setT((now - t0.current) / 1000); }
+      if (now - last > 100) { last = now; setT((now - t0.current) / 1000); }
       raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);

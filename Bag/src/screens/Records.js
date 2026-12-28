@@ -309,7 +309,7 @@ export default function Records({ nonce, q: startQ, counts: startCounts, from: s
   return (
     <View style={{ flex: 1, backgroundColor: th.bg }}>
       <TabTint tab="Records" />
-      <Backdrop world={'forest'} scroll={scrollY} />
+      <Backdrop world={'forest'} scroll={scrollY} still />
       {picked ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingTop: insets.top + 10, paddingBottom: 6, gap: 8 }}>
           <RoundIcon name="x" label="Stop selecting" onPress={exitSelect} />

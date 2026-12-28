@@ -330,10 +330,12 @@ export function useWorldScroll() {
   return [v, on];
 }
 
-export function Backdrop({ world = 'sea', scroll }) {
+// still: the world stays as a picture (2.8.1: the four main tabs have their
+// own moving scene now, so the world behind them doesn't move as well).
+export function Backdrop({ world = 'sea', scroll, still = false }) {
   const app = useApp();
   const shown = useShown();
-  const alive = useAlive() && shown !== 0;
+  const alive = useAlive() && shown !== 0 && !still;
   const th = app.theme;
   if (app.data.worlds === false) return null;
   return <World name={world} dark={th.mode === 'dark'} on={alive} ground={th.bg} scroll={scroll} />;

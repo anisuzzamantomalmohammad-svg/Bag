@@ -417,7 +417,7 @@ export default function Reports({ nonce, seg: startSeg, recap: startRecap, story
   return (
     <View style={{ flex: 1, backgroundColor: th.bg }}>
       <TabTint tab="Reports" />
-      <Backdrop scroll={scrollY} world={tab === 'spending' ? 'city' : tab === 'budgets' ? 'harbour' : tab === 'savings' || tab === 'goals' ? 'alps' : 'sunset'} />
+      <Backdrop still scroll={scrollY} world={tab === 'spending' ? 'city' : tab === 'budgets' ? 'harbour' : tab === 'savings' || tab === 'goals' ? 'alps' : 'sunset'} />
       <View style={{ paddingLeft: 20, paddingRight: 16, paddingTop: insets.top + 10, paddingBottom: 6, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
         <T size={28} serif>Reports</T>
         <View style={{ flexDirection: 'row', gap: 8 }}>

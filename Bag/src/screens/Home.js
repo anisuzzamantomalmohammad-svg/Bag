@@ -778,7 +778,7 @@ export default function Home() {
   const crewCap = act === 'low' ? 2 : act === 'high' ? 6 : 4;
   // The harbour always shows; Moving worlds off or Reduce motion just keeps it still.
   const sceneOn = true;
-  const fps = !motion || data.worlds === false ? 0 : act === 'low' ? 0 : act === 'high' ? 12 : 8;
+  const fps = !motion || data.worlds === false ? 0 : act === 'low' ? 0 : act === 'high' ? 10 : 6;
   const sceneOnScreen = alive && shownTab !== 0;
   const place = useMemo(() => placeOf(), []);
   const [clock, setClock] = useState(() => new Date());
@@ -920,7 +920,7 @@ export default function Home() {
   return (
     <View style={{ flex: 1, backgroundColor: th.bg }}>
       <TabTint tab="Home" />
-      <Backdrop world={'sea'} scroll={scrollY} />
+      <Backdrop world={'sea'} scroll={scrollY} still />
       <ScrollView scrollEnabled={!scrub} onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={{ paddingTop: insets.top + 10, paddingHorizontal: 18, paddingBottom: 110 + insets.bottom }}>
         {/* 2.8: the harbour city, behind the header and the tide (absolute, so it scrolls with them). */}
         {sceneOn && tideBox && !pinned ? (

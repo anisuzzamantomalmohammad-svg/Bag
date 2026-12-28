@@ -223,18 +223,22 @@ export const HarbourBack = React.memo(function HarbourBack({ w, h, base, fps, on
   // sun or moon on an arc (the moon's lit part is how far through the month you are)
   const sunU = (sh - 6) / 12;
   const moonU = ((sh + 6) % 24) / 12;
-  const arcY = (u) => base - 70 - Math.sin(Math.PI * Math.max(0, Math.min(1, u))) * Math.max(40, base - 150);
+  // A low arc just over the rooftops, so it never sits on the chips or the balance.
+  const arcY = (u) => base - 96 - Math.sin(Math.PI * Math.max(0, Math.min(1, u))) * 18;
+  const nearMid = (x) => Math.abs(x - w / 2) < w * 0.27;
   if (sunU > -0.05 && sunU < 1.05) {
     const x = 30 + sunU * (w - 60);
-    els.push(<Circle key="sunH" cx={x} cy={arcY(sunU)} r={36} fill="#FFE7A0" opacity={rainy ? 0.05 : 0.16} />);
-    els.push(<Circle key="sun" cx={x} cy={arcY(sunU)} r={13} fill={sunU < 0.15 || sunU > 0.85 ? '#FFB36B' : '#FFF2B8'} opacity={rainy ? 0.4 : 1} />);
+    const fade = nearMid(x) ? 0.25 : 1;
+    els.push(<Circle key="sunH" cx={x} cy={arcY(sunU)} r={26} fill="#FFE7A0" opacity={(rainy ? 0.05 : 0.14) * fade} />);
+    els.push(<Circle key="sun" cx={x} cy={arcY(sunU)} r={11} fill={sunU < 0.15 || sunU > 0.85 ? '#FFB36B' : '#FFF2B8'} opacity={(rainy ? 0.4 : 1) * fade} />);
   }
   if (moonU > 0 && moonU < 1 && night > 0.2) {
     const x = 30 + moonU * (w - 60);
     const y = arcY(moonU);
     const off = 24 * (1 - Math.min(1, Math.max(0, monthPart)));
-    els.push(<Circle key="moon" cx={x} cy={y} r={12} fill="#F4F1E4" opacity={night} />);
-    if (off > 0.5) els.push(<Circle key="moonS" cx={x - off} cy={y - 1} r={12.6} fill={mix(S.a, S.b, 0.3)} opacity={night} />);
+    const mf = nearMid(x) ? 0.25 : 1;
+    els.push(<Circle key="moon" cx={x} cy={y} r={10} fill="#F4F1E4" opacity={night * mf} />);
+    if (off > 0.5) els.push(<Circle key="moonS" cx={x - off * 0.85} cy={y - 1} r={10.6} fill={mix(S.b, S.c, 0.2)} opacity={night * mf} />);
     els.push(<Circle key="moonT" cx={x} cy={y} r={18} fill="#000" fillOpacity={0.001} onPress={() => onTap('Moon · how far through the month', `${Math.round(monthPart * 100)}% of the month gone`)} />);
   }
   // clouds, rain, snow
