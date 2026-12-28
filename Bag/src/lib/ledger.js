@@ -589,7 +589,7 @@ export function balanceLine(data, { flows = allFlows(data), from, now, until, ac
       const at = it.date < now ? now : it.date;
       fut.push({ date: at, v: round2(f) });
       f += e;
-      fut.push({ date: at, v: round2(f), pin: c && !c.deleted ? c.emoji : '🔁', color: c ? c.color : null, amount: round2(e), name: displayName(r, data), late: it.date < now, due: it.date });
+      fut.push({ date: at, v: round2(f), pin: c && !c.deleted ? c.emoji : '🔁', color: c ? c.color : null, amount: round2(e), name: displayName(r, data), late: it.date < now, due: it.date, repeatId: (it.repeat && it.repeat.id) || r.repeatId || null });
     });
     fut.push({ date: until, v: round2(f) });
   }

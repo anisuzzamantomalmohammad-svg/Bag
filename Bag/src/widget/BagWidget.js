@@ -7,7 +7,7 @@
 // to spend (or wants left this week, or when pay comes when below 0), Bank · Cash · jar, and the line faint behind. No + button.
 import React from 'react';
 import { FlexWidget, OverlapWidget, SvgWidget, TextWidget } from 'react-native-android-widget';
-import { drawingsSvg, jarIconSvg, jarSvg, orbsSvg, wideLineSvg } from './model';
+import { drawingsSvg, harbourSvg, jarIconSvg, jarSvg, orbsSvg, wideLineSvg } from './model';
 
 export const WIDGET_NAME = 'Bag';
 export const JAR_WIDGET = 'BagJar';
@@ -60,8 +60,8 @@ function Body({ m, c, size }) {
   const back = drawingsSvg(m.look, { color: c.draw, coin: c.coin, width: W, height: H });
   return (
     <OverlapWidget style={{ height: 'match_parent', width: 'match_parent', backgroundColor: c.bg, borderRadius: 30 }}>
-      <SvgWidget svg={orbsSvg({ width: W, height: H, dark: c === COLORS.dark })} style={{ height: 'match_parent', width: 'match_parent' }} />
-      <SvgWidget svg={back} style={{ height: 'match_parent', width: 'match_parent' }} />
+      <SvgWidget svg={m.harbour ? harbourSvg({ width: W, height: H, dark: c === COLORS.dark, level: m.harbourLevel, storm: m.harbourStorm }) : orbsSvg({ width: W, height: H, dark: c === COLORS.dark })} style={{ height: 'match_parent', width: 'match_parent' }} />
+      {m.harbour ? null : <SvgWidget svg={back} style={{ height: 'match_parent', width: 'match_parent' }} />}
       <FlexWidget style={{ height: 'match_parent', width: 'match_parent', borderRadius: 30, borderWidth: 1, borderColor: c.border, paddingHorizontal: 14, paddingVertical: 12, flexGap: tall ? 8 : 4 }}>
         <FlexWidget style={{ width: 'match_parent', flexDirection: 'row', alignItems: 'center', flexGap: 6 }}>
           {m.groups.slice(0, 3).map((g) => (
@@ -122,7 +122,7 @@ function Jar({ m, c }) {
   const ring = jarSvg(m.jarFill, { gold: c.gold, track: c.border, size: 64 });
   return (
     <OverlapWidget {...link('bag://savings')} style={{ height: 'match_parent', width: 'match_parent', backgroundColor: c.bg, borderRadius: 28 }}>
-    <SvgWidget svg={orbsSvg({ width: 160, height: 160, dark: c === COLORS.dark })} style={{ height: 'match_parent', width: 'match_parent' }} />
+    <SvgWidget svg={m.harbour ? harbourSvg({ width: 160, height: 160, dark: c === COLORS.dark, level: Math.max(0.1, Math.min(0.7, m.jarFill || 0)), jar: true }) : orbsSvg({ width: 160, height: 160, dark: c === COLORS.dark })} style={{ height: 'match_parent', width: 'match_parent' }} />
     <FlexWidget {...link('bag://savings')} style={{ height: 'match_parent', width: 'match_parent', borderRadius: 28, borderWidth: 1, borderColor: c.border, padding: 12, alignItems: 'center', justifyContent: 'center', flexGap: 4 }}>
       <OverlapWidget style={{ width: 64, height: 64 }}>
         <SvgWidget svg={ring} style={{ width: 64, height: 64 }} />
@@ -147,7 +147,7 @@ function Small({ m, c, size }) {
   const big = H >= 100;
   return (
     <OverlapWidget {...link('bag://home')} style={{ height: 'match_parent', width: 'match_parent', backgroundColor: c.bg, borderRadius: 22 }}>
-      <SvgWidget svg={orbsSvg({ width: W, height: H, dark: c === COLORS.dark })} style={{ height: 'match_parent', width: 'match_parent' }} />
+      <SvgWidget svg={m.harbour ? harbourSvg({ width: W, height: H, dark: c === COLORS.dark, level: m.harbourLevel, storm: m.harbourStorm }) : orbsSvg({ width: W, height: H, dark: c === COLORS.dark })} style={{ height: 'match_parent', width: 'match_parent' }} />
       <FlexWidget style={{ height: 'match_parent', width: 'match_parent', justifyContent: 'flex-end' }}>
         <SvgWidget svg={line.replace('<svg ', '<svg opacity="0.45" ')} style={{ width: W, height: Math.round(H * 0.4) }} />
       </FlexWidget>

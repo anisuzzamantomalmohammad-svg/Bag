@@ -196,6 +196,9 @@ export function widgetModel(data, { now = todayYmd(), view = 'month', homePerUni
     smallShows: (w.small === 'wants' && wantsLeft !== null) ? 'wants' : 'spend',
     underValueText: underValue === null ? null : under === 'perday' ? `≈ ${n(underValue, { decimals: 0 })}` : n(underValue),
     marginText: margin.on ? `🐢 ${n(margin.amount, { decimals: 0 })} aside` : null,
+    harbour: w.harbour !== false,
+    harbourLevel: balance > 0 ? 0.22 + 0.45 * Math.max(0, Math.min(1, spend / balance)) : 0.1,
+    harbourStorm: spend < 0 || balance < 0,
     gold,
     jarTotal,
     jarText: n(jarTotal),
@@ -347,4 +350,28 @@ export function orbsSvg({ width = 320, height = 160, dark = true }) {
   const defs = o.map(([c, a], i) => `<radialGradient id="g${i}" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="${c}" stop-opacity="${a}"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient>`).join('');
   const circles = spots.map(([x, y, k], i) => `<circle cx="${Math.round(x * width)}" cy="${Math.round(y * height)}" r="${Math.round(r * k * 0.5)}" fill="url(#g${i})"/>`).join('');
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}"><defs>${defs}</defs>${circles}</svg>`;
+}
+
+// 2.8.1: the harbour behind the widget, like Home. The water is how much of
+// your balance is free to spend; it goes low and murky when you're short.
+// Toru sits on the water. Drawn once per update, nothing moves.
+export function harbourSvg({ width = 320, height = 160, dark = true, level = 0.4, storm = false, jar = false }) {
+  const lv = Math.max(0.08, Math.min(0.7, level));
+  const wy = Math.round(height * (1 - lv));
+  const sky = dark ? ['#0B1030', '#2A2A5A', '#5A4470'] : ['#3C7BD0', '#7FB4EA', '#CFE6F7'];
+  const water = jar ? ['#E2B657', '#9C7838'] : storm ? ['#3E4A44', '#1E2826'] : ['#2FA7B0', '#13627A'];
+  const B = [[0.02, 0.3, 0.06], [0.09, 0.45, 0.05], [0.15, 0.36, 0.07], [0.23, 0.55, 0.06], [0.3, 0.4, 0.07], [0.38, 0.62, 0.06], [0.46, 0.44, 0.06], [0.53, 0.34, 0.07], [0.61, 0.5, 0.05], [0.68, 0.4, 0.06], [0.76, 0.48, 0.06], [0.84, 0.36, 0.07], [0.92, 0.3, 0.06]];
+  let city = '';
+  const base = Math.max(wy - 2, Math.round(height * 0.45));
+  B.forEach(([fx, fh, fw], i) => {
+    const bh = Math.round(fh * height * 0.6);
+    const x = Math.round(fx * width);
+    const w = Math.round(fw * width);
+    city += `<rect x="${x}" y="${base - bh}" width="${w}" height="${bh}" fill="${dark ? (i % 2 ? '#16224A' : '#1A2A57') : (i % 2 ? '#6F8BAE' : '#7C97B8')}" opacity="0.55"/>`;
+    if (dark) for (let wy2 = base - bh + 5; wy2 < base - 4; wy2 += 8) for (let wx = x + 3; wx < x + w - 4; wx += 6) if (Math.sin(i * 13 + wx * 7 + wy2 * 3) > (storm ? 0.6 : 0.1)) city += `<rect x="${wx}" y="${wy2}" width="2" height="3" fill="#FFD58A" opacity="0.5"/>`;
+  });
+  const tx = Math.round(width - 34);
+  const ty = wy - 2;
+  const toru = `<g transform="translate(${tx} ${ty})"><ellipse rx="11" ry="6.6" fill="#1FA89A" stroke="#0B4A45" stroke-width="1"/><path d="M-6 -1 l3.6 -3.6 l3.6 2.4 l3.6 -2.4 l2.4 3.6" stroke="#F4C64E" stroke-width="1.1" fill="none"/><circle cx="12" cy="-2" r="4.2" fill="#8EE3B4"/><circle cx="13.5" cy="-3" r="1" fill="#10302A"/><path d="M11 -5 q2.4 -3.6 6 -1.2" fill="#1B2A5E"/></g>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}"><defs><linearGradient id="hs" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sky[0]}"/><stop offset="0.6" stop-color="${sky[1]}"/><stop offset="1" stop-color="${sky[2]}"/></linearGradient><linearGradient id="hw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${water[0]}"/><stop offset="1" stop-color="${water[1]}"/></linearGradient></defs><rect width="${width}" height="${height}" fill="url(#hs)"/>${city}<path d="M0 ${wy} Q${width * 0.25} ${wy - 4} ${width * 0.5} ${wy} T${width} ${wy} V${height} H0Z" fill="url(#hw)" opacity="0.92"/>${jar ? '' : toru}</svg>`;
 }

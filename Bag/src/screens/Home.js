@@ -18,7 +18,7 @@ import { recentShops } from '../lib/shop';
 import { useWindowDimensions } from 'react-native';
 import { mixHex } from '../ui/worlds';
 import { Appear, Backdrop, Tilt, useAlive, useCountUp, useShown, useWorldScroll } from '../ui/live';
-import { weeklySeries, balanceLine, budgetStatus, byNewest, comingUp, daysUntil, displayName, dueToAsk, homeOf, incomeExpense, isOpen, itemEffect, itemRecord, leftOf, live, liveRecords, netWorth, otherMoves, paidOf, rateOf, recentRecords, upcomingUntil, accountBalance } from '../lib/ledger';
+import { weeklySeries, balanceLine, budgetStatus, byNewest, comingUp, daysUntil, displayName, dueToAsk, homeOf, incomeExpense, isOpen, paymentsOf, itemEffect, itemRecord, leftOf, live, liveRecords, netWorth, otherMoves, paidOf, rateOf, recentRecords, upcomingUntil, accountBalance } from '../lib/ledger';
 import { DAY_NAMES, addDays, fmtDate, fmtShort, parseYmd, periodOf, today } from '../lib/dates';
 import { fmtApprox, round2 } from '../lib/money';
 import { accountEmoji, alpha, catColor, tint } from '../lib/look';
@@ -840,7 +840,7 @@ export default function Home() {
   };
   const ROLE = { kai: 'payday', zara: 'groceries', rio: 'takeaways', jett: 'coffee', kenzo: 'jars', nova: 'goal', raven: 'streak', toru: 'bills' };
   const crewPick = crewNow(reasons, { cap: crewCap, doom: mood === 'doom', quiet });
-  const crewShown = crewPick.shown.map((c) => ({ ...c, role: ROLE[c.id] }));
+  const crewShown = crewPick.shown.map((c) => ({ ...c, role: ROLE[c.id], mood: c.id === 'rio' && reasons.overWants ? 'cross' : undefined }));
   const shops = useMemo(() => recentShops(data), [data.records]);
   const shopTop = shops.find((s) => s.categoryId === 'groceries') || shops[0];
   const lastWeek = ghosts[ghosts.length - 1];
@@ -854,6 +854,42 @@ export default function Home() {
   const milestone = [100, 250, 500, 1000, 2000, 5000].filter((m) => nRecs >= m).pop();
   const gift = !!milestone && (Number(data.giftOpened) || 0) < milestone;
   const owed = useMemo(() => netWorth(data, { flows, homePerUnit }).owedToMe, [flows, data.records, homePerUnit]);
+  // 2.8.1: things that just happened, and people from your records.
+  const justNow = (r, at = 'createdAt') => r[at] && Date.now() - Number(r[at]) < 30000;
+  const sailRec = recs.find((r) => r.type === 'expense' && r.repeatId && justNow(r));
+  const sail = sailRec ? { emoji: (data.categories[sailRec.categoryId] || {}).emoji || '🔁', name: displayName(sailRec, data) } : null;
+  const backRec = recs.find((r) => r.type === 'owed' && justNow(r, 'updatedAt') && (r.status === 'settled' || paymentsOf(r).some((p) => p.date === now)));
+  const people = useMemo(() => {
+    const by = {};
+    recs.forEach((r) => {
+      if ((r.type !== 'owed' && r.type !== 'iowe') || !r.who) return;
+      const k = r.who.trim();
+      const o = by[k] || (by[k] = { name: k, owesMe: 0, iOwe: 0, late: 0, paidNow: false });
+      if (isOpen(r)) {
+        const left = round2(leftOf(r) * rateOf(r));
+        if (r.type === 'owed') o.owesMe += left; else o.iOwe += left;
+        if (r.dueDate && r.dueDate < now) o.late = Math.max(o.late, daysUntil(r.dueDate, now));
+      }
+      if (r.updatedAt && Date.now() - Number(r.updatedAt) < 86400000 && r.status === 'settled') o.paidNow = true;
+    });
+    return Object.values(by).filter((o) => o.owesMe > 0 || o.iOwe > 0 || o.paidNow).map((o) => ({
+      name: o.name, hash: [...o.name].reduce((t, ch) => t + ch.charCodeAt(0), 0),
+      mood: o.paidNow && !o.owesMe ? 'happy' : o.late > 0 && o.owesMe > 0 ? 'cross' : 'calm',
+      words: o.owesMe > 0 ? `Owes you ${money(round2(o.owesMe))}${o.late ? ` · ${o.late} ${o.late === 1 ? 'day' : 'days'} late` : ''}` : o.iOwe > 0 ? `You owe ${money(round2(o.iOwe))}` : 'Paid you back today',
+      sort: o.late * 1000 + o.owesMe + o.iOwe,
+    })).sort((a, b) => b.sort - a.sort);
+  }, [data.records, now]);
+  // Toru comes early when this bill was paid late last time.
+  const early = useMemo(() => {
+    for (const p of soonBills) {
+      if (!p.repeatId) continue;
+      const prev = recs.filter((r) => r.repeatId === p.repeatId && String(r.id).startsWith(`rep_${p.repeatId}_`)).sort((a, b) => (a.id < b.id ? 1 : -1))[0];
+      if (!prev) continue;
+      const due = String(prev.id).slice(`rep_${p.repeatId}_`.length);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(due) && prev.date > due) return `${p.name || 'This bill'} is due ${DOW[parseYmd(p.due || p.date).getDay()]}. Last time it was paid ${daysUntil(due, prev.date)} ${daysUntil(due, prev.date) === 1 ? 'day' : 'days'} late`;
+    }
+    return null;
+  }, [data.records, line]);
   const [tip, setTip] = useState(null);
   useEffect(() => { if (!tip) return undefined; const id = setTimeout(() => setTip(null), 3200); return () => clearTimeout(id); }, [tip]);
   const onTap = (t1, t2) => { feel.tap(); setTip({ t1, t2: t2 || '', at: Date.now() }); };
@@ -868,14 +904,14 @@ export default function Home() {
     crowd: act, quiet, storm: mood === 'doom', mood, period: two, marks: Math.min(12, monthsIn), scarf: !!data.toruScarf,
     boat: goalDone ? 2 : monthsIn >= 3 ? 1 : 0, negDate: negPt ? negPt.date : null,
     negWords: negPt ? `Goes to ${money(negPt.v)} ${negPt.date === now ? 'today' : `on ${fmtShort(negPt.date, { weekday: true })}`}. He leaves once it's back above 0` : '',
-    overWants: reasons.overWants, carriedWords: `${money(line.start)} carried in from before this ${period}`,
+    sail, overWants: reasons.overWants, carriedWords: `${money(line.start)} carried in from before this ${period}`,
     jarWords: gold ? `${money(gold[gold.length - 1].v)} saved in jars. The sand is jar money` : '',
     toruWords: margin.on ? `Bills first. 🐢 ${money(margin.amount)} kept aside${reasons.bills ? ` · ${reasons.bills}` : ''}` : reasons.bills || 'Nothing due in the next 3 days',
     fogDate: fogPt ? fogPt.date : null, fogWords: noAmount ? `${noAmountName || 'A bill'} has no amount yet. Add it and the fog clears` : '',
   };
   const promCtx = {
     light, season: seasonOf(place, now), south: place.lat < 0, holiday, crowd: act, quiet, storm: mood === 'doom', mood, snow: snowy(place, now), still: fps === 0,
-    coffeeNow: !!coffeeNow, payday: harbourCtx.payday, kept: round2(ie.income - ie.expense), noSpend: spendDays.run, noSpendWords: spendDays.run ? `${spendDays.run} days in a row with no wants. Each one adds a level` : 'A wants spend knocked it down',
+    coffeeNow: !!coffeeNow, people, early, catch: backRec ? `${backRec.who || 'Someone'} paid you back` : null, catchAmt: backRec ? `+${money(Number(backRec.amount) || 0, { decimals: 0 })}` : '', payday: harbourCtx.payday, kept: round2(ie.income - ie.expense), noSpend: spendDays.run, noSpendWords: spendDays.run ? `${spendDays.run} days in a row with no wants. Each one adds a level` : 'A wants spend knocked it down',
     owedWords: owed > 0 ? `People owe you ${money(owed)}` : 'Nobody owes you anything right now',
     stalls, stallWords: stalls ? `${stalls} stalls open. ${money(spend)} free for the weekend` : `Stalls stay shut. Only ${money(spend)} free`,
     gift, openGift: () => { feel.tap(); app.update({ giftOpened: milestone, toruScarf: true }); setTip({ t1: '🎁 Opened: a red scarf for Toru', t2: `You logged ${milestone} records`, at: Date.now() }); },

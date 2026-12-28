@@ -5,7 +5,8 @@
 // the promenade only when your records give them a reason.
 // Nothing here changes a number: every figure it shows is passed in.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { Animated, View } from 'react-native';
+import { useTiltShift } from './live';
 import Svg, { Circle, Defs, Ellipse, G, Line, LinearGradient, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
 import { addDays, parseYmd } from '../lib/dates';
 
@@ -344,9 +345,11 @@ export const HarbourBack = React.memo(function HarbourBack({ w, h, base, fps, on
     );
     if (Math.sin(t * 4.3) > 0.85) els.push(<Path key="bolt" d={`M${dx - 10} ${dy + 12} l-6 18 l7 -1.5 l-6 24`} stroke="#FDE047" strokeWidth={2.4} fill="none" />);
   }
+  // Tilt the phone: the city shifts a little against the sky and the moving layer.
+  const shift = useTiltShift(5);
   return (
     <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, top: 0, width: w, height: h }}>
-      {stat}
+      <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: -6, top: 0, width: w + 12, height: h }, shift]}>{stat}</Animated.View>
       <Svg width={w} height={h} style={{ position: 'absolute', left: 0, top: 0 }}>{els}</Svg>
     </View>
   );
@@ -454,6 +457,13 @@ export function seaLife({ g, layers, t, w, H, ctx, onTap }) {
       </G>,
     );
   }
+  // a bill you just paid sails off the water
+  if (ctx.sail) {
+    const u = (t % 6) / 6;
+    const sx = g.nowX + u * (w - g.nowX + 40);
+    const sy = surf(Math.min(w - 1, sx));
+    out.push(<G key="sail" opacity={1 - u * 0.8} transform={`translate(${sx} ${sy - 1})`} onPress={() => onTap(`${ctx.sail.emoji} ${ctx.sail.name} paid`, 'The boat sails off. It leaves Toru\'s shell too')}><Path d="M-11 -1 L11 -1 L8 5 L-8 5Z" fill="#CBD5E1" stroke="#0B1226" strokeWidth={0.6} /><Rect x={-0.6} y={-15} width={1.2} height={14} fill="#E2E8F0" /><Path d="M0.6 -15 L9 -4 L0.6 -3Z" fill="#F8FAFC" /><SvgText x={-7} y={-5} fontSize={8}>{ctx.sail.emoji}</SvgText></G>);
+  }
   // a bad week: rubbish on the surface, a shark round the day below 0
   if (ctx.mood !== 'clear' && ctx.overWants) {
     const bx = w * 0.45;
@@ -495,14 +505,32 @@ export function crewNow(r, { cap, doom, quiet }) {
   return { shown: list.slice(0, cap), wait: list.slice(cap), list };
 }
 
+// 2.8.1: the crew in an anime chibi style: big head, outline, shining eyes,
+// a hair shape and one prop each, so you know who's who at a glance.
+const OUT = '#0B1226';
+function chibi({ skin = '#F7D2B0', hair, hairD, outfit, trim, extra = [], eye = '#1E293B', mood = 'calm', blink = false }) {
+  const mouth = mood === 'happy' ? 'M-1.8 -10.4 q1.8 1.8 3.6 0' : mood === 'cross' ? 'M-1.6 -9.8 q1.6 -1.2 3.2 0' : 'M-1.2 -10.2 h2.4';
+  return [
+    <Path key="bd" d="M-4.4 -6.4 Q-4.8 -1 -3.6 0 L3.6 0 Q4.8 -1 4.4 -6.4 Q0 -8.4 -4.4 -6.4Z" fill={outfit} stroke={OUT} strokeWidth={0.7} />,
+    trim ? <Path key="tr" d="M-4.2 -5 h8.4" stroke={trim} strokeWidth={1.2} /> : null,
+    <Circle key="hd" cy={-13} r={5.6} fill={skin} stroke={OUT} strokeWidth={0.7} />,
+    <Path key="hr" d={hairD} fill={hair} stroke={OUT} strokeWidth={0.6} />,
+    ...(blink ? [<Path key="e1" d="M-3 -13 h1.8 M1.2 -13 h1.8" stroke={eye} strokeWidth={0.8} />] : [
+      <Ellipse key="e1" cx={-2.1} cy={-12.8} rx={1.15} ry={1.5} fill={eye} />, <Ellipse key="e2" cx={2.1} cy={-12.8} rx={1.15} ry={1.5} fill={eye} />,
+      <Circle key="s1" cx={-1.7} cy={-13.4} r={0.45} fill="#fff" />, <Circle key="s2" cx={2.5} cy={-13.4} r={0.45} fill="#fff" />]),
+    <Circle key="c1" cx={-3.6} cy={-11} r={0.9} fill="#F9A8D4" opacity={0.7} />, <Circle key="c2" cx={3.6} cy={-11} r={0.9} fill="#F9A8D4" opacity={0.7} />,
+    <Path key="m" d={mouth} stroke={OUT} strokeWidth={0.6} fill="none" />,
+    ...extra,
+  ];
+}
 const CREW_LOOK = {
-  kai: (k) => body('#F8FAFC', 1, '#1E3A8A', [<Path key="cap" d="M-4 -18 q4 -3 8 0" fill="#F8FAFC" />]),
-  zara: (k) => body('#E11D48', 0, '#7C2D12', [<Path key="bag" d="M4 -10 h6 l-1 7 h-4Z" fill="#C8A26B" />]),
-  rio: (k) => body('#22C55E', 2, '#15803D', [<Path key="tk" d="M-9 -8 h6 l-1 6 h-4Z" fill="#F8FAFC" />]),
-  jett: (k) => body('#3F2A1E', 1, '#111827', [<Rect key="cup" x={4} y={-11} width={3} height={4} fill="#F8FAFC" />]),
-  kenzo: (k) => body('#1D4ED8', 0, '#E2E8F0', [<Rect key="jar" x={4} y={-12} width={5} height={7} rx={1.4} fill="#F4C64E" opacity={0.85} />]),
-  nova: (k) => body('#8B5CF6', 2, '#FBBF24', [<Line key="fl" x1={5} y1={-8} x2={5} y2={-22} stroke="#E5E7EB" />, <Path key="fp" d="M5 -22 l7 2.4 l-7 2.4Z" fill="#F43F5E" />]),
-  raven: (k) => body('#4338CA', 3, '#1E1B4B', [<G key="cat" transform="translate(9 -2)"><Ellipse rx={3.6} ry={2.4} fill="#6366F1" /><Circle cx={-3} cy={-2.6} r={2.2} fill="#6366F1" /></G>]),
+  kai: (b) => chibi({ blink: b, hair: '#1E3A8A', hairD: 'M-5.8 -13.6 Q-5 -19.6 0 -19.4 Q5 -19.6 5.8 -13.6 L4 -15.6 L2 -14.2 L0 -16 L-2 -14.2 L-4 -15.6Z', outfit: '#F8FAFC', trim: '#1E3A8A', mood: 'happy', extra: [<Path key="cap" d="M-5.6 -17.4 Q0 -21.6 5.6 -17.4 L6.8 -16.6 L-5.6 -16.6Z" fill="#1E3A8A" stroke={OUT} strokeWidth={0.5} />, <Path key="sc" d="M3.6 -6.6 q4 1 5.4 4.6" stroke="#F59E0B" strokeWidth={1.4} fill="none" />] }),
+  zara: (b) => chibi({ blink: b, hair: '#7C2D12', hairD: 'M-5.8 -12 Q-6.4 -19.8 0 -19.6 Q6.4 -19.8 5.8 -12 Q4 -16 0 -16.4 Q-4 -16 -5.8 -12Z M5 -16 q4 2 3 9', outfit: '#E11D48', trim: '#FDE047', extra: [<Path key="bag" d="M5 -6 h6 l-1 6 h-4Z" fill="#C8A26B" stroke={OUT} strokeWidth={0.5} />, <Circle key="ap" cx={8} cy={-6.6} r={1.2} fill="#22C55E" />] }),
+  rio: (b, mood) => chibi({ blink: b, hair: '#15803D', hairD: 'M-5.8 -13 L-4.6 -19 L-2 -16.4 L0 -20.4 L2 -16.4 L4.6 -19 L5.8 -13 Q0 -16.8 -5.8 -13Z', outfit: '#22C55E', trim: '#0F172A', mood: mood || 'happy', extra: [<Path key="tk" d="M-11 -6 h6 l-1 6 h-4Z" fill="#F8FAFC" stroke={OUT} strokeWidth={0.5} />, <Rect key="tl" x={-10} y={-4} width={4} height={1} fill="#EF4444" />] }),
+  jett: (b) => chibi({ blink: b, hair: '#111827', hairD: 'M-5.8 -12.6 Q-6 -19.6 0 -19.2 Q6 -19.6 5.8 -12.6 Q2 -17 -1 -15.6 Q-4 -15 -5.8 -12.6Z', outfit: '#3F2A1E', trim: '#F59E0B', extra: [<Rect key="cup" x={4.6} y={-8} width={3.4} height={4.4} rx={0.6} fill="#F8FAFC" stroke={OUT} strokeWidth={0.4} />, <Path key="st" d="M5.6 -9.4 q.6 -1.4 0 -2.4 M7 -9.4 q.6 -1.4 0 -2.4" stroke="#CBD5E1" strokeWidth={0.4} fill="none" />] }),
+  kenzo: (b) => chibi({ blink: b, hair: '#E2E8F0', hairD: 'M-5.8 -12.8 Q-5.4 -19.8 0 -19.6 Q5.4 -19.8 5.8 -12.8 L3 -16.2 L-3 -16.2Z', outfit: '#1D4ED8', trim: '#F4C64E', extra: [<Rect key="jar" x={4.6} y={-9} width={5} height={7} rx={1.4} fill="#F4C64E" stroke={OUT} strokeWidth={0.5} opacity={0.92} />, <Rect key="lid" x={4.4} y={-10} width={5.4} height={1.4} fill="#92400E" />] }),
+  nova: (b) => chibi({ blink: b, hair: '#FBBF24', hairD: 'M-5.8 -12.4 Q-6.4 -19.8 0 -19.8 Q6.4 -19.8 5.8 -12.4 L3.6 -15.4 L0 -14.2 L-3.6 -15.4Z M-1 -19.6 l1 -3 l1 3', outfit: '#8B5CF6', trim: '#F43F5E', mood: 'happy', extra: [<Line key="fl" x1={6} y1={-4} x2={6} y2={-20} stroke="#E5E7EB" strokeWidth={0.8} />, <Path key="fp" d="M6 -20 l7 2.4 l-7 2.4Z" fill="#F43F5E" stroke={OUT} strokeWidth={0.4} />] }),
+  raven: (b) => chibi({ blink: b, hair: '#1E1B4B', hairD: 'M-5.8 -11 Q-6.6 -20 0 -19.8 Q6.6 -20 5.8 -11 L4.4 -15.4 Q0 -17 -4.4 -15.4Z', outfit: '#4338CA', trim: '#A5B4FC', extra: [<G key="cat" transform="translate(10 -2)"><Ellipse rx={3.6} ry={2.4} fill="#6366F1" stroke={OUT} strokeWidth={0.4} /><Circle cx={-3} cy={-2.6} r={2.2} fill="#6366F1" /><Path d="M-4.6 -4.4 l.6 -1.6 l.8 1.2 M-2.2 -4.4 l.6 -1.6 l.6 1.4" stroke="#6366F1" strokeWidth={0.8} /></G>] }),
 };
 
 export const Promenade = React.memo(function Promenade({ w, height = 70, fps, on, ctx, crew, onTap }) {
@@ -551,6 +579,23 @@ export const Promenade = React.memo(function Promenade({ w, height = 70, fps, on
       const j = Math.abs(Math.sin(t * 7 + c)) * 5;
       els.push(<G key={`dn${c}`} transform={`translate(${w * 0.62 + c * 16} ${lane - j})`}>{body(['#F472B6', '#22D3EE', '#FBBF24', '#34D399'][c], c + 2)}</G>);
     }
+    // a payment back: the fisher pulls it in
+    if (ctx.catch) {
+      const u = Math.min(1, ((t % 5) / 5) * 1.6);
+      const fy = PY + 2 - u * 18;
+      els.push(<G key="catch" onPress={() => onTap(`🐟 ${ctx.catch}`, ctx.owedWords)}><SvgText x={w * 0.82 + 24} y={fy} fontSize={9}>🐟</SvgText><SvgText x={w * 0.82 + 34} y={fy - 3} fontSize={7} fill="#86EFAC" fontWeight="700">{ctx.catchAmt}</SvgText></G>);
+    }
+    // people from your records: who owes you, who you owe, how they feel about it
+    (ctx.people || []).slice(0, 2).forEach((pp, k) => {
+      const px = w * (0.52 + k * 0.12);
+      const hue = ['#F97316', '#14B8A6', '#EC4899', '#84CC16', '#0EA5E9'][pp.hash % 5];
+      els.push(<G key={`pp${k}`} transform={`translate(${px} ${lane2 - 2})`} onPress={() => onTap(`${pp.mood === 'cross' ? '😠' : pp.mood === 'happy' ? '😊' : '🙂'} ${pp.name}`, pp.words)}>{chibi({ hair: ['#3F2A1E', '#111827', '#7C2D12', '#E5E7EB'][pp.hash % 4], hairD: 'M-5.8 -12.6 Q-6 -19.6 0 -19.2 Q6 -19.6 5.8 -12.6 Q2 -16.6 -1 -15.6 Q-4 -15 -5.8 -12.6Z', outfit: hue, mood: pp.mood, blink: ((t + k) % 4) < 0.12 })}{pp.mood === 'cross' ? <SvgText x={5} y={-20} fontSize={7}>💢</SvgText> : null}<SvgText x={0} y={8} fontSize={6.4} textAnchor="middle" fill="#F8FAFC">{pp.name.slice(0, 10)}</SvgText><Rect x={-9} y={-22} width={18} height={32} fill="#000" fillOpacity={0.001} /></G>);
+    });
+    // Toru comes early for a bill you paid late last time
+    if (ctx.early) {
+      const ex = w - 54;
+      els.push(<G key="early" onPress={() => onTap('Toru · here early', ctx.early)}><Toru x={ex} y={PY + 14} scale={0.8} /><SvgText x={ex + 6} y={PY + 2 + Math.sin(t * 4) * 1.5} fontSize={9} fill="#FDE047" fontWeight="700">!</SvgText></G>);
+    }
     // the fisher: money owed to you
     els.push(<G key="fisher" transform={`translate(${w * 0.82} ${PY + 12})`} onPress={() => onTap('Fisher · money owed to you', ctx.owedWords)}>{body('#0EA5E9', 3)}<Path d="M2 -10 Q14 -26 26 -22" stroke="#CBD5E1" strokeWidth={0.8} fill="none" /></G>);
   }
@@ -567,7 +612,7 @@ export const Promenade = React.memo(function Promenade({ w, height = 70, fps, on
     if (c.id === 'toru') return; // Toru lives in the water
     const base = spots[c.id] * w;
     const x = c.id === 'zara' || c.id === 'rio' ? base + Math.sin(t * 0.3 + i) * 30 : base;
-    els.push(<G key={`cr${c.id}`} transform={`translate(${x} ${i % 2 ? lane2 : lane})`} onPress={() => onTap(`${c.name} · ${c.role || ''}`.replace(/ · $/, ''), c.why)}>{CREW_LOOK[c.id] ? CREW_LOOK[c.id](i) : null}{!ctx.still ? legs(t * 0.4, i) : null}<Rect x={-10} y={-22} width={20} height={26} fill="#000" fillOpacity={0.001} /></G>);
+    els.push(<G key={`cr${c.id}`} transform={`translate(${x} ${i % 2 ? lane2 : lane})`} onPress={() => onTap(`${c.name} · ${c.role || ''}`.replace(/ · $/, ''), c.why)}>{CREW_LOOK[c.id] ? CREW_LOOK[c.id](((t + i * 1.3) % 4) < 0.12, c.mood) : null}{!ctx.still ? legs(t * 0.4, i) : null}<Rect x={-10} y={-22} width={20} height={26} fill="#000" fillOpacity={0.001} /></G>);
   });
   if (ctx.coffeeNow && !ctx.quiet) {
     const u = (t % 6) / 6;

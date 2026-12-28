@@ -163,6 +163,22 @@ AppState.addEventListener('change', (s) => { if (s !== 'active') stopTilt(); els
 
 // A card that leans a few degrees as you tilt the phone. Only the card
 // leans (about 3°), so the text on it stays sharp. depth: how much.
+// 2.8.1: a sideways shift that follows the phone's tilt, for depth in the
+// harbour (far things move less than near ones).
+export function useTiltShift(px) {
+  const { data } = useApp();
+  const alive = useAlive();
+  const on = alive && data && data.tilt !== false && !data.reduceMotion;
+  useEffect(() => {
+    if (!on) return undefined;
+    tilt.users += 1;
+    startTilt();
+    return () => { tilt.users -= 1; if (tilt.users <= 0) { tilt.users = 0; stopTilt(); } };
+  }, [on]);
+  if (!on) return null;
+  return { transform: [{ translateX: tilt.x.interpolate({ inputRange: [-1, 1], outputRange: [-px, px] }) }] };
+}
+
 export function Tilt({ children, style, depth = 1 }) {
   const { data } = useApp();
   const alive = useAlive();

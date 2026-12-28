@@ -6,15 +6,15 @@ import { useNav } from '../nav';
 import { Button, Card, Screen, T, useTheme } from '../ui/kit';
 import { Appear } from '../ui/live';
 
-export const NEW_IN = '2.8';
+export const NEW_IN = '2.8.1';
 
 const LINES = [
-  ['🏙️', 'A harbour city on Home', 'Your balance is the water in front of a city, a road and a lighthouse. The sky follows your real sunrise and sunset, the season where you are, and holidays like Eid, Diwali and Christmas.'],
-  ['🐠', 'Sea life that means something', 'Fish swim in this week\'s money, jellyfish in what you carried in, a treasure chest sits in the jar sand. A shark circles any day below 0. Tap anything to see what it means.'],
-  ['🐢', 'Meet the crew', 'Toru, Kai, Zara, Kenzo, Nova, Jett, Rio and Raven only come out when your records give them a reason. Reports › Crew says who stands for what.'],
-  ['⛈️', 'Doom', 'At 3 or more bad signs a storm rolls in and everyone but Toru leaves. He wrecks the picture, never your numbers.'],
-  ['🎛️', 'Activity', 'Settings › Activity: Low, Mid or High for how many crew, how big the crowd and how much moves.'],
-  ['🧮', 'Fixes', 'Reports: the In tile is cash in only, and "in one line" shows opening balances so it adds up. Pools over budget always show above the line. The All chip on Home shows its total.'],
+  ['⚙️', 'Settings, sorted', 'Nine sections, each on its own page: Account and sync, Money, Home screen, Home screen widget, Reminders, Look, Your data, Advanced and About.'],
+  ['📱', 'A harbour widget', 'The widget gets the water and Toru too. Settings › Home screen widget shows a live preview.'],
+  ['🎌', 'The crew, redrawn', 'Bigger heads, shining eyes, their own hair and props. They blink.'],
+  ['🧑‍🤝‍🧑', 'People from your records', "Whoever owes you, or you owe, walks the promenade. Late and they're cross; paid back and they're happy."],
+  ['⛵', 'Things that just happened', "Pay a bill and its boat sails off. Get paid back and the fisher pulls it in. Toru comes early for a bill you paid late last time."],
+  ['🌴', 'Scenes on every tab', 'A jungle river on Records, money weather on Upcoming, and a scene for each Reports tab. Tilt your phone for depth.'],
 ];
 
 export default function WhatsNew() {

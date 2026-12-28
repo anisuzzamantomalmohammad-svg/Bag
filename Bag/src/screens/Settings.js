@@ -1,7 +1,9 @@
 // Settings on one page, searchable: Account, Money, Reminders, Look, Data.
 // The rarely changed ones sit behind Advanced.
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { SvgXml } from 'react-native-svg';
+import { harbourSvg, widgetModel } from '../widget/model';
 import { Alert, Linking, Text, View } from 'react-native';
 import { BACKUP_KEY, useApp, DEFAULTS } from '../state/store';
 import { useNav } from '../nav';
@@ -54,7 +56,7 @@ function Section({ title, q, rows }) {
   if (!shown.length) return null;
   return (
     <View>
-      <Label>{title}</Label>
+      {title ? <Label>{title}</Label> : null}
       <Card pad={0} style={{ paddingHorizontal: 16 }}>
         {shown.map((r, i) => <React.Fragment key={r.key}>{r.node(i === 0)}</React.Fragment>)}
       </Card>
@@ -395,14 +397,46 @@ export default function Settings({ section }) {
     ],
   };
   const searching = !!q.trim();
-  const sections = [
-    ['account', 'Account'], ['defaults', 'Defaults'], ['money', 'Money'], ['secondPlaces', `Show ${data.secondCurrency || 'it'} on`], ['reminders', 'Reminders'],
-    ['look', 'Look'], ['data', 'Data'], ...(adv || searching ? [['advanced', 'Advanced']] : []), ['about', 'About'],
-  ].filter(([k]) => !only || k === only);
+  // 2.8.1: Settings is a short list of sections; each one opens its own page.
+  const pool = {};
+  Object.entries(rows).forEach(([sec, list]) => (list || []).filter(Boolean).forEach((r) => { pool[`${sec}.${r.key}`] = r; }));
+  pool['widget.wharb'] = { key: 'wharb', words: 'widget harbour look water turtle toru background', node: (f) => <Row first={f} label="Harbour look" sub="The water level and Toru behind the widget" right={<Toggle value={(data.widget || {}).harbour !== false} onChange={(v) => set('widget', { harbour: v })} label="Harbour look" />} /> };
+  const ALL = (sec) => (rows[sec] || []).filter(Boolean).map((r) => `${sec}.${r.key}`);
+  const SECTIONS = [
+    { id: 'account', emoji: '👤', bg: '#1E3A8A', title: 'Account and sync', desc: 'Google, backups and your lock', keys: ALL('account') },
+    { id: 'money', emoji: '💵', bg: '#065F46', title: 'Money', desc: 'Currencies, pay and how Bag counts', keys: ['money.home', 'money.second', 'money.secondCur', 'money.showamt', 'money.paydays', 'money.margin', 'money.marginAmt', 'money.split', 'money.everyday', 'money.defbank', ...ALL('defaults'), 'money.roll', 'money.subs', 'money.hours', 'money.hrate', 'money.hjob', 'money.travel', 'money.travelCur'], extra: 'secondPlaces' },
+    { id: 'home', emoji: '🏠', bg: '#0E7490', title: 'Home screen', desc: 'The harbour and what Home shows', keys: ['money.nextup', 'look.activity', 'look.holidays', 'look.worlds', 'look.hide'] },
+    { id: 'widget', emoji: '📱', bg: '#7C3AED', title: 'Home screen widget', desc: "What's on your phone's home screen", keys: ['widget.wharb', 'advanced.wnum', 'look.wunder', 'look.wsmall', 'look.wcoming'], preview: true },
+    { id: 'reminders', emoji: '🔔', bg: '#B45309', title: 'Reminders', desc: 'Bills, payday and check-ins', keys: [...ALL('reminders'), 'look.cashcheck'] },
+    { id: 'look', emoji: '🎨', bg: '#BE185D', title: 'Look', desc: 'Theme, colours, text and motion', keys: ['look.theme', 'look.pickhow', 'look.shuffle', 'look.accent', 'look.font', 'look.size', 'look.glass', 'look.tilt', 'look.reduce', 'look.vibe'] },
+    { id: 'data', emoji: '🗂️', bg: '#334155', title: 'Your data', desc: 'Export, import, accounts, categories', keys: ALL('data') },
+    { id: 'advanced', emoji: '⚙️', bg: '#1F2937', title: 'Advanced', desc: 'Lock timing, week start, number style, defaults', keys: ALL('advanced').filter((k) => k !== 'advanced.wnum') },
+    { id: 'about', emoji: 'ℹ️', bg: '#1F2937', title: 'About', desc: "Version, what's new, privacy", keys: ['look.whatsnew', ...ALL('about')] },
+  ];
+  // Anything not placed above still shows, in Advanced, so no setting can go missing.
+  const placed = new Set(SECTIONS.flatMap((x) => x.keys));
+  const stray = Object.keys(pool).filter((k) => !placed.has(k));
+  SECTIONS.find((x) => x.id === 'advanced').keys.push(...stray);
+  const rowsOf = (x) => x.keys.map((k) => pool[k]).filter(Boolean);
+  const page = SECTIONS.find((x) => x.id === only) || null;
+  const matchQ = (x, r) => `${x.title} ${r.words}`.toLowerCase().includes(q.trim().toLowerCase());
+  const anyMatch = SECTIONS.some((x) => rowsOf(x).some((r) => matchQ(x, r)));
+
+  if (page) {
+    return (
+      <Screen title={page.title}>
+        <T size={13} color={th.muted} style={{ marginHorizontal: 4 }}>{page.desc}</T>
+        {page.preview ? <WidgetPreview /> : null}
+        <Section title="" q="" rows={rowsOf(page)} />
+        {page.extra && rows[page.extra] && rows[page.extra].filter(Boolean).length ? <Section title={`Show ${data.secondCurrency || 'it'} on`} q="" rows={rows[page.extra]} /> : null}
+        <RestoreSheet visible={restoring} onClose={() => setRestoring(false)} />
+      </Screen>
+    );
+  }
 
   return (
     <Screen title="Settings">
-      {!only && !searching ? (
+      {!searching ? (
         <Squish onPress={() => nav.push('accounts')} accessibilityLabel="Accounts" style={{ borderRadius: 24, overflow: 'hidden', backgroundColor: th.card, borderWidth: th.cardBorder ? 1 : 0, borderColor: th.cardBorder || 'transparent', padding: 16 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <T size={13} color={th.muted}>Accounts</T>
@@ -421,22 +455,63 @@ export default function Settings({ section }) {
           </View>
         </Squish>
       ) : null}
-      {!only ? <Field value={q} onChangeText={setQ} placeholder="Search settings" autoCorrect={false} /> : null}
-      {sections.map(([k, title]) => (
-        <React.Fragment key={k}>
-          {k === (adv ? 'advanced' : 'about') && !only && !searching ? (
-            <Card pad={0} style={{ paddingHorizontal: 16 }}>
-              <Row first label="Advanced" sub="Lock timing, week and month start, number style, defaults" right={<Icon name={adv ? 'chevron-up' : 'chevron-down'} size={20} color={th.faint2} />} chevron={false} onPress={() => setAdv(!adv)} />
-            </Card>
-          ) : null}
-          <Section title={title} q={q} rows={rows[k]} />
-        </React.Fragment>
-      ))}
-      {only ? <Button label="All settings" kind="ghost" onPress={() => setOnly(null)} /> : null}
-      {searching && !sections.some(([k, title]) => rows[k].filter(Boolean).some((r) => `${title} ${r.words}`.toLowerCase().includes(q.trim().toLowerCase()))) ? (
-        <T color={th.faint} center style={{ marginTop: 12 }}>No setting matches “{q}”</T>
-      ) : null}
+      <Field value={q} onChangeText={setQ} placeholder="Search settings" autoCorrect={false} />
+      {searching ? SECTIONS.map((x) => <Section key={x.id} title={x.title} q={q} rows={rowsOf(x).map((r) => ({ ...r, words: `${x.title} ${r.words}` }))} />) : (
+        [SECTIONS.slice(0, 4), SECTIONS.slice(4, 7), SECTIONS.slice(7)].map((group, gi) => (
+          <Card key={gi} pad={0} style={{ paddingHorizontal: 16 }}>
+            {group.map((x, i) => (
+              <Row key={x.id} first={i === 0} minHeight={62} accessibilityLabel={x.title}
+                left={<View style={{ width: 36, height: 36, borderRadius: 11, backgroundColor: x.bg, alignItems: 'center', justifyContent: 'center' }}><T size={18}>{x.emoji}</T></View>}
+                label={<T weight="semi">{x.title}</T>} sub={x.desc} onPress={() => nav.push('settings', { section: x.id })} />
+            ))}
+          </Card>
+        ))
+      )}
+      {searching && !anyMatch ? <T color={th.faint} center style={{ marginTop: 12 }}>No setting matches “{q}”</T> : null}
       <RestoreSheet visible={restoring} onClose={() => setRestoring(false)} />
     </Screen>
+  );
+}
+
+// The widget as it'll look, from the same figures the real one uses.
+function WidgetPreview() {
+  const app = useApp();
+  const th = useTheme();
+  const { data } = app;
+  const m = useMemo(() => { try { return widgetModel(data, { homePerUnit: app.homePerUnit }); } catch (e) { return null; } }, [data, app.homePerUnit]);
+  if (!m) return null;
+  const dark = th.mode === 'dark';
+  const harb = m.harbour;
+  const hide = data.lock && data.lock.on && !data.lock.widgetNumbers;
+  const under = m.underText || (m.spendText ? `${m.spendText} to spend` : '');
+  const box = (w, h, svg, children) => (
+    <View style={{ width: w, height: h, borderRadius: 20, overflow: 'hidden', backgroundColor: dark ? '#040A1A' : '#EAF2FC', borderWidth: 1, borderColor: th.line }}>
+      {svg ? <View style={{ position: 'absolute', left: 0, top: 0 }}><SvgXml xml={svg} width={w} height={h} /></View> : null}
+      <View style={{ padding: 11 }}>{children}</View>
+    </View>
+  );
+  const ink = harb || dark ? '#FFFFFF' : th.ink;
+  return (
+    <View style={{ flexDirection: 'row', gap: 10, justifyContent: 'center', marginVertical: 6 }}>
+      <View style={{ alignItems: 'center', gap: 4 }}>
+        {box(206, 112, harb ? harbourSvg({ width: 206, height: 112, dark, level: m.harbourLevel, storm: m.harbourStorm }) : null, (
+          <>
+            <T size={10.5} color={harb || dark ? '#CBD5E1' : th.muted}>{m.date}</T>
+            <T size={22} serif color={ink}>{hide ? 'Bag is locked' : m.balanceText}</T>
+            {!hide && under ? <T size={11} weight="semi" color={ink}>{under}</T> : null}
+          </>
+        ))}
+        <T size={10.5} color={th.faint}>4×2</T>
+      </View>
+      <View style={{ alignItems: 'center', gap: 4 }}>
+        {box(100, 112, harb ? harbourSvg({ width: 100, height: 112, dark, level: Math.max(0.1, Math.min(0.7, m.jarFill || 0)), jar: true }) : null, (
+          <>
+            <T size={10.5} color={harb || dark ? '#CBD5E1' : th.muted}>🫙 Jars</T>
+            <T size={16} serif color={ink}>{hide ? '•••' : app.money(m.jarTotal || 0, { decimals: 0 })}</T>
+          </>
+        ))}
+        <T size={10.5} color={th.faint}>2×2</T>
+      </View>
+    </View>
   );
 }
