@@ -242,7 +242,7 @@ export const HarbourBack = React.memo(function HarbourBack({ w, h, base, fps, on
     els.push(<Circle key="moonT" cx={x} cy={y} r={18} fill="#000" fillOpacity={0.001} onPress={() => onTap('Moon · how far through the month', `${Math.round(monthPart * 100)}% of the month gone`)} />);
   }
   // clouds, rain, snow
-  const cl = rainy ? (storm ? 6 : 4) : 2;
+  const cl = rainy ? 3 : 2;
   for (let c = 0; c < cl; c += 1) {
     const cx = ((c * 97 + t * (rainy ? 10 : 4)) % (w + 120)) - 60;
     const cy = 50 + c * 18;
@@ -274,7 +274,7 @@ export const HarbourBack = React.memo(function HarbourBack({ w, h, base, fps, on
     }
   }
   // traffic: headlights one way, tail lights the other (more on payday)
-  const nCar = quiet ? 2 : crowd === 'low' ? 3 : crowd === 'high' ? 8 : 5;
+  const nCar = quiet ? 1 : crowd === 'low' ? 2 : crowd === 'high' ? 5 : 3;
   const pay = ctx.payday ? 2.4 : 1;
   for (let c = 0; c < nCar; c += 1) {
     const x = ((t * (60 + c * 9) * pay + c * 80) % (w + 120)) - 60;
@@ -325,7 +325,7 @@ export const HarbourBack = React.memo(function HarbourBack({ w, h, base, fps, on
   }
   // rain or snow
   if (rainy) {
-    const n = storm ? 60 : 34;
+    const n = storm ? 26 : 16;
     for (let r = 0; r < n; r += 1) {
       const rx = ((r * 37 + t * (snow ? 14 : 90)) % (w + 40)) - 20;
       const ry = (r * 53 + t * (snow ? 40 : storm ? 320 : 220)) % h;
@@ -399,7 +399,7 @@ export function seaLife({ g, layers, t, w, H, ctx, onTap }) {
   const jar = (x) => at(2, x);
   const mv = (sp, off, dir) => { const x = ((t * sp + off) % (w + 70)) - 35; return dir < 0 ? w - x : x; };
   const crowd = ctx.crowd;
-  const nFish = ctx.quiet ? 2 : crowd === 'low' ? 3 : crowd === 'high' ? 8 : 5;
+  const nFish = ctx.quiet ? 1 : crowd === 'low' ? 2 : crowd === 'high' ? 5 : 3;
   if (!ctx.storm) {
     [['clown', 11, 0, 1, 10], ['angel', 8, 120, -1, 18], ['blue', 13, 60, -1, 14], ['puffer', 5, 260, 1, 26], ['clown', 9, 330, -1, 22], ['blue', 10, 200, 1, 30], ['angel', 7, 40, 1, 12], ['puffer', 6, 300, -1, 20]].slice(0, nFish).forEach(([kind, sp, off, dir, dep], i) => {
       const x = mv(sp, off, dir);
@@ -409,7 +409,7 @@ export function seaLife({ g, layers, t, w, H, ctx, onTap }) {
   }
   // jellyfish in the carried-in layer
   if (ctx.period) {
-    [[7, 40, 1], [5, 250, -1]].forEach(([sp, off, dir], i) => {
+    [[7, 40, 1], [5, 250, -1]].slice(0, crowd === 'high' ? 2 : 1).forEach(([sp, off, dir], i) => {
       const x = mv(sp, off, dir);
       const top = Math.max(surf(x), mid(x));
       const y = top + 12 + Math.sin(t * 0.8 + i) * 4;
@@ -426,8 +426,8 @@ export function seaLife({ g, layers, t, w, H, ctx, onTap }) {
   }
   // jar sand: seaweed, chest, crab
   if (g.hasJars) {
-    for (let k = 0; k < 10; k += 1) {
-      const x = 10 + k * (w / 10);
+    for (let k = 0; k < 6; k += 1) {
+      const x = 10 + k * (w / 6);
       const st = Math.max(surf(x), jar(x));
       const hgt = Math.min(14, floor - st);
       if (hgt >= 4) out.push(<Path key={`sw${k}`} d={`M${x} ${floor} q${Math.sin(t * 1.4 + k) * 2.4} ${-hgt / 2} ${Math.sin(t * 1.4 + k) * 1.4} ${-hgt}`} stroke={k % 2 ? '#16A34A' : '#15803D'} strokeWidth={1.6} fill="none" />);
@@ -542,11 +542,13 @@ export const Promenade = React.memo(function Promenade({ w, height = 70, fps, on
   const PY = 6;
   const lane = PY + 30;
   const lane2 = PY + 52;
-  const els = [];
   const L = ctx.light;
-  els.push(<Rect key="deck" x={0} y={PY} width={w} height={height - PY} fill={mix('#2B2219', '#8A7258', L)} />);
-  els.push(<Rect key="edge" x={0} y={PY} width={w} height={3} fill={mix('#3E3124', '#B49A78', L)} />);
-  for (let p = 0; p < Math.ceil(w / 20) + 1; p += 1) els.push(<Rect key={`pl${p}`} x={p * 20 - 10} y={PY + 3} width={1} height={height} fill="#000" opacity={0.25} />);
+  const deck = useMemo(() => {
+    const d = [<Rect key="deck" x={0} y={PY} width={w} height={height - PY} fill={mix('#2B2219', '#8A7258', L)} />, <Rect key="edge" x={0} y={PY} width={w} height={3} fill={mix('#3E3124', '#B49A78', L)} />];
+    for (let p = 0; p < Math.ceil(w / 40) + 1; p += 1) d.push(<Rect key={`pl${p}`} x={p * 40 - 10} y={PY + 3} width={1} height={height} fill="#000" opacity={0.25} />);
+    return <Svg width={w} height={height} style={{ position: 'absolute', left: 0, top: 0 }}>{d}</Svg>;
+  }, [w, height, Math.round(L * 10)]);
+  const els = [];
   // region season: pōhutukawa in a southern summer
   if (ctx.season === 'summer' && ctx.south) [w * 0.07, w * 0.6].forEach((x, i) => {
     els.push(<Rect key={`tr${i}`} x={x - 1} y={PY + 4} width={2.4} height={12} fill="#5B3A1E" />);
@@ -563,7 +565,7 @@ export const Promenade = React.memo(function Promenade({ w, height = 70, fps, on
   }
   // background crowd (more with Activity: High), runs for cover in a storm
   if (!ctx.quiet) {
-    const n = ctx.storm ? 3 : ctx.crowd === 'low' ? 2 : ctx.crowd === 'high' ? 8 : 5;
+    const n = ctx.storm ? 2 : ctx.crowd === 'low' ? 1 : ctx.crowd === 'high' ? 5 : 3;
     for (let i = 0; i < n; i += 1) {
       const dir = i % 2 ? -1 : 1;
       const sp = ctx.storm ? 30 + i * 3 : 8 + ((i * 7) % 14);
@@ -579,7 +581,7 @@ export const Promenade = React.memo(function Promenade({ w, height = 70, fps, on
       );
     }
     // a good week (or payday): people dancing
-    if (ctx.mood === 'clear' && (ctx.payday || ctx.kept > 0)) for (let c = 0; c < (ctx.payday ? 4 : 2); c += 1) {
+    if (ctx.mood === 'clear' && (ctx.payday || ctx.kept > 0)) for (let c = 0; c < (ctx.payday ? 3 : 1); c += 1) {
       const j = Math.abs(Math.sin(t * 7 + c)) * 5;
       els.push(<G key={`dn${c}`} transform={`translate(${w * 0.62 + c * 16} ${lane - j})`}>{body(['#F472B6', '#22D3EE', '#FBBF24', '#34D399'][c], c + 2)}</G>);
     }
@@ -628,5 +630,5 @@ export const Promenade = React.memo(function Promenade({ w, height = 70, fps, on
     const by = PY + 16 - Math.abs(Math.sin(t * 3)) * 3;
     els.push(<G key="gift" transform={`translate(${w / 2} ${by})`} onPress={ctx.openGift}><Rect x={-6} y={-6} width={12} height={10} fill="#E11D48" /><Rect x={-1} y={-6} width={2} height={10} fill="#FDE047" /><Rect x={-7} y={-8} width={14} height={3} fill="#BE123C" /></G>);
   }
-  return <Svg width={w} height={height}>{els}</Svg>;
+  return <View style={{ width: w, height }}>{deck}<Svg width={w} height={height} style={{ position: 'absolute', left: 0, top: 0 }}>{els}</Svg></View>;
 });

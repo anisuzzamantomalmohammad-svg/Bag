@@ -77,7 +77,7 @@ export const JungleScene = React.memo(function JungleScene({ w, height = 150, fp
   els.push(<G key="wfT" onPress={() => tap('Waterfall', streakWords || 'Keeps running while you log every day')}><Rect x={wx - 18} y={river - 52} width={36} height={52} fill="#000" fillOpacity={0.001} /></G>);
   // the river
   els.push(<Rect key="riv" x={0} y={river} width={w} height={40} fill={bad ? mix('#2D3A2E', '#5B6B4F', L) : mix('#0F3B4A', '#2E8BA8', L)} />);
-  for (let k = 0; k < 8; k += 1) els.push(<Path key={`rp${k}`} d={`M${((k * 53 + t * 12) % (w + 40)) - 20} ${river + 8 + (k % 3) * 9} q8 -2 16 0`} stroke="#E0F2FE" strokeWidth={0.8} fill="none" opacity={0.35} />);
+  for (let k = 0; k < 4; k += 1) els.push(<Path key={`rp${k}`} d={`M${((k * 53 + t * 12) % (w + 40)) - 20} ${river + 8 + (k % 3) * 9} q8 -2 16 0`} stroke="#E0F2FE" strokeWidth={0.8} fill="none" opacity={0.35} />);
   // lily pads and a frog that hops
   [[0.18, 1], [0.32, 0], [0.5, 1]].forEach(([fx], k) => els.push(<Ellipse key={`lp${k}`} cx={w * fx} cy={river + 14 + k * 3} rx={7} ry={2.6} fill="#16A34A" />));
   {
@@ -120,7 +120,7 @@ export const JungleScene = React.memo(function JungleScene({ w, height = 150, fp
     els.push(<G key="croc" onPress={() => tap('Croc · a rough week', badWords)}><Path d={`M${cx - 18} ${river + 30} q18 -6 36 0 l6 -2 l-6 4Z`} fill="#3F6212" /><Circle cx={cx - 12} cy={river + 27} r={1.4} fill="#FDE047" /><Circle cx={cx - 7} cy={river + 27} r={1.4} fill="#FDE047" /></G>);
   }
   // fireflies at night
-  if (night > 0.3) for (let k = 0; k < 10; k += 1) els.push(<Circle key={`ff${k}`} cx={(k * 41 + Math.sin(t * 0.7 + k) * 12) % w} cy={30 + ((k * 29) % (river - 30)) + Math.cos(t + k) * 4} r={1.3} fill="#FDE68A" opacity={night * (0.4 + 0.6 * Math.abs(Math.sin(t * 2 + k)))} />);
+  if (night > 0.3) for (let k = 0; k < 6; k += 1) els.push(<Circle key={`ff${k}`} cx={(k * 41 + Math.sin(t * 0.7 + k) * 12) % w} cy={30 + ((k * 29) % (river - 30)) + Math.cos(t + k) * 4} r={1.3} fill="#FDE68A" opacity={night * (0.4 + 0.6 * Math.abs(Math.sin(t * 2 + k)))} />);
   return (
     <Box w={w} height={height} tip={tip} setTip={setTip}>
       <Svg width={w} height={height}>
@@ -146,7 +146,7 @@ export const WeatherScene = React.memo(function WeatherScene({ w, height = 150, 
   els.push(<Rect key="sky" width={w} height={height} fill="url(#wSky)" />);
   els.push(<Path key="hills" d={`M0 ${sea - 6} Q${w * 0.2} ${sea - 26} ${w * 0.4} ${sea - 12} Q${w * 0.6} ${sea - 30} ${w * 0.8} ${sea - 14} Q${w * 0.9} ${sea - 20} ${w} ${sea - 10} V${sea} H0Z`} fill={mix('#1B2A55', '#5B88A8', L)} />);
   els.push(<Rect key="sea" x={0} y={sea} width={w} height={height - sea} fill={mix('#0E2350', '#3A7CB8', L)} />);
-  for (let k = 0; k < 7; k += 1) els.push(<Path key={`sw${k}`} d={`M${((k * 61 + t * 9) % (w + 40)) - 20} ${sea + 8 + (k % 3) * 7} q8 -2 16 0`} stroke="#E0F2FE" strokeWidth={0.8} fill="none" opacity={0.3} />);
+  for (let k = 0; k < 4; k += 1) els.push(<Path key={`sw${k}`} d={`M${((k * 61 + t * 9) % (w + 40)) - 20} ${sea + 8 + (k % 3) * 7} q8 -2 16 0`} stroke="#E0F2FE" strokeWidth={0.8} fill="none" opacity={0.3} />);
   const n = Math.max(1, days.length);
   const colW = w / n;
   days.forEach((d, i) => {
@@ -202,6 +202,20 @@ export const ReportsStrip = React.memo(function ReportsStrip({ w, height = 120, 
   const tap = (a, b) => setTip([a, b]);
   const L = S.L;
   const ground = height - 26;
+  // The night city's buildings and windows don't change, so draw them once.
+  const city = useMemo(() => {
+    if (tab !== 'spending') return null;
+    const els = [];
+    const B = [[0.02, 40], [0.1, 64], [0.19, 48], [0.27, 80], [0.37, 56], [0.46, 72], [0.56, 44], [0.64, 68], [0.74, 52], [0.84, 76], [0.93, 46]];
+    B.forEach(([fx, bh], i) => {
+      const x = fx * w;
+      const bw = w * 0.07;
+      els.push(<Rect key={`b${i}`} x={x} y={ground - bh} width={bw} height={bh} fill={i % 2 ? '#1E2350' : '#232A5C'} />);
+      for (let wy = ground - bh + 5; wy < ground - 4; wy += 7) for (let wx = x + 3; wx < x + bw - 4; wx += 5) if (Math.sin(i * 13 + wx * 7 + wy * 3) > 0.05) els.push(<Rect key={`w${i}-${wx | 0}-${wy | 0}`} x={wx} y={wy} width={2.2} height={3} fill="#FFD58A" opacity={0.85} />);
+      if (i === 3 || i === 9) els.push(<Rect key={`ne${i}`} x={x + 2} y={ground - bh + 10} width={bw - 4} height={5} rx={2} fill={i === 3 ? '#F472B6' : '#22D3EE'} opacity={0.85} />);
+    });
+    return <Svg width={w} height={height} style={{ position: 'absolute', left: 0, top: 0 }}>{els}</Svg>;
+  }, [tab, w, height]);
   const els = [];
   const tint = tab === 'spending' ? '#1E1B4B' : tab === 'savings' ? '#334155' : tab === 'overview' ? '#7C2D12' : null;
   els.push(<Rect key="sky" width={w} height={height} fill="url(#rSky)" />);
@@ -214,14 +228,6 @@ export const ReportsStrip = React.memo(function ReportsStrip({ w, height = 120, 
     els.push(<G key="bal" onPress={() => tap('Balloon · what you kept', `${kept >= 0 ? 'Kept' : 'Overspent'} ${money(Math.abs(kept))} ${info.periodWords || ''}`.trim())}><Path d={`M${bx - 12} ${by} Q${bx - 12} ${by - 22} ${bx} ${by - 22} Q${bx + 12} ${by - 22} ${bx + 12} ${by} Q${bx + 8} ${by + 9} ${bx} ${by + 12} Q${bx - 8} ${by + 9} ${bx - 12} ${by}Z`} fill="#E11D48" /><Path d={`M${bx - 4} ${by - 22} Q${bx - 5} ${by - 3} ${bx - 2} ${by + 11} M${bx + 4} ${by - 22} Q${bx + 5} ${by - 3} ${bx + 2} ${by + 11}`} stroke="#FDE68A" strokeWidth={2.4} fill="none" /><Rect x={bx - 4} y={by + 15} width={8} height={5} fill="#92400E" />{kept < 0 ? <Rect x={bx - 8} y={by + 20} width={4} height={5} fill="#78716C" /> : null}</G>);
     if (kept > 0) [0, 1, 2].forEach((k) => { const gx = ((t * 14 + k * 40) % (w + 40)) - 20; els.push(<Path key={`bd${k}`} d={`M${gx} ${by - 30 + k * 6} l4 -2 l4 2`} stroke="#1F2937" strokeWidth={1} fill="none" />); });
   } else if (tab === 'spending') {
-    const B = [[0.02, 40], [0.1, 64], [0.19, 48], [0.27, 80], [0.37, 56], [0.46, 72], [0.56, 44], [0.64, 68], [0.74, 52], [0.84, 76], [0.93, 46]];
-    B.forEach(([fx, bh], i) => {
-      const x = fx * w;
-      const bw = w * 0.07;
-      els.push(<Rect key={`b${i}`} x={x} y={ground - bh} width={bw} height={bh} fill={i % 2 ? '#1E2350' : '#232A5C'} />);
-      for (let wy = ground - bh + 5; wy < ground - 4; wy += 7) for (let wx = x + 3; wx < x + bw - 4; wx += 5) if (Math.sin(i * 13 + wx * 7 + wy * 3 + Math.floor(t * 0.4 + i)) > 0.05) els.push(<Rect key={`w${i}-${wx | 0}-${wy | 0}`} x={wx} y={wy} width={2.2} height={3} fill="#FFD58A" opacity={0.85} />);
-      if (i === 3 || i === 9) els.push(<Rect key={`ne${i}`} x={x + 2} y={ground - bh + 10} width={bw - 4} height={5} rx={2} fill={i === 3 ? '#F472B6' : '#22D3EE'} opacity={0.6 + 0.4 * Math.abs(Math.sin(t * 3 + i))} />);
-    });
     els.push(<Rect key="road" x={0} y={ground} width={w} height={26} fill="#111827" />);
     for (let c = 0; c < 6; c += 1) { const x = ((t * (50 + c * 10) + c * 70) % (w + 60)) - 30; els.push(<Rect key={`c${c}`} x={x} y={ground + 6 + (c % 2) * 8} width={10} height={4} rx={1.5} fill={['#E2E8F0', '#F59E0B', '#60A5FA', '#F472B6', '#A3E635', '#EF4444'][c]} />); }
     const zx = ((t * 9 + 60) % (w + 40)) - 20;
@@ -266,8 +272,10 @@ export const ReportsStrip = React.memo(function ReportsStrip({ w, height = 120, 
     <Box w={w} height={height} tip={tip} setTip={setTip}>
       <Svg width={w} height={height}>
         <Defs>{skyDefs('rSky', S, tint)}</Defs>
-        {els}
+        {els.slice(0, tab === 'spending' ? els.findIndex((e) => e && e.key === 'road') : els.length)}
       </Svg>
+      {city}
+      {tab === 'spending' ? <Svg width={w} height={height} style={{ position: 'absolute', left: 0, top: 0 }}>{els.slice(els.findIndex((e) => e && e.key === 'road'))}</Svg> : null}
     </Box>
   );
 });
