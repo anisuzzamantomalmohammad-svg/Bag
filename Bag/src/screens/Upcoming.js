@@ -14,6 +14,7 @@ import { comingUp, daysUntil, displayName, dueToAsk, itemEffect, itemRecord, liv
 import { forecast, isJar, perDay, wantDays } from '../lib/plan';
 import { bucketOf } from '../lib/split';
 import { Weather } from '../ui/weather';
+import { WeatherScene, useSceneRun } from '../ui/tabscenes';
 import { feel } from '../lib/feel';
 import { describe, nextDate, nextDates } from '../lib/repeats';
 import { DAY_NAMES, MONTHS_LONG, addDays, addMonths, fmtShort, lastDayOfMonth, parseYmd, today, ymd } from '../lib/dates';
@@ -230,6 +231,26 @@ export default function Upcoming({ nonce, day: startDay, filter: startFilter }) 
   const hide = !!data.hideAmounts;
   const short = (v) => (hide ? '•••' : Math.round(v).toLocaleString('en-NZ'));
   const pd = useMemo(() => perDay(data, { flows, homePerUnit, now }), [flows, data.paydays, data.records, data.repeats, data.margin]);
+  // 2.8: the same week as weather over the harbour.
+  const run = useSceneRun(data);
+  const DOWS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const wxDays = useMemo(() => {
+    if (!fc) return [];
+    const tight = Math.max(50, (fc.everyday || 0) * 4);
+    return Array.from({ length: 7 }, (_, i) => {
+      const d = addDays(now, i);
+      const x = fc.days[d] || { end: 0, items: [] };
+      const ins = x.items.filter((it) => it.amount > 0 && it.kind !== 'gold');
+      const outs = x.items.filter((it) => it.amount < 0 && it.kind !== 'gold');
+      const dow = DOWS[parseYmd(d).getDay()];
+      const kind = x.end < 0 ? 'storm' : ins.length ? 'pay' : outs.length ? 'rain' : x.end < tight ? 'cloud' : 'sun';
+      return {
+        date: d, today: i === 0, short: i === 0 ? 'Today' : dow, label: i === 0 ? 'Today' : `${dow} ${parseYmd(d).getDate()}`, end: x.end, kind,
+        bills: outs.length ? outs.map((it) => `${it.name || 'Bill'} ${money(-it.amount, { decimals: 0 })}`).join(', ') : '',
+        pay: ins.length ? ins.map((it) => `${it.name || 'Money in'} +${money(it.amount, { decimals: 0 })}`).join(', ') : '',
+      };
+    });
+  }, [fc, now]);
 
   return (
     <View style={{ flex: 1, backgroundColor: th.bg }}>
@@ -239,6 +260,7 @@ export default function Upcoming({ nonce, day: startDay, filter: startFilter }) 
         <T size={28} serif style={{ flex: 1 }}>Upcoming</T>
       </View>
       <ScrollView onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 120 + insets.bottom }}>
+        {fc ? <View style={{ marginHorizontal: -20, marginBottom: 4 }}><WeatherScene w={run.w} fps={run.fps} on={run.on} now={now} days={wxDays} money={money} /></View> : null}
         {fc ? <Weather fc={fc} perDay={pd} now={now} money={money} onDay={(d) => (d === now ? null : dayCalc(d))} /> : null}
         <Card pad={12} style={{ marginTop: 10 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>

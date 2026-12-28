@@ -9,9 +9,11 @@ import { useApp } from '../state/store';
 import { useNav } from '../nav';
 import { Bubble, Card, Chip, Chips, EmojiLabel, Field, Icon, Squish, T, useTheme, Press as Pressable } from '../ui/kit';
 import { IconButton, RecordRow, TabTint } from '../ui/parts';
-import { effectiveDate, filterRecords, flowsOf, isPending, live } from '../lib/ledger';
+import { effectiveDate, filterRecords, flowsOf, isPending, live, liveRecords } from '../lib/ledger';
 import { groupOf, isJar } from '../lib/plan';
 import { Appear, Backdrop, Count, useWorldScroll } from '../ui/live';
+import { JungleScene, useSceneRun } from '../ui/tabscenes';
+import { splitOver } from '../lib/split';
 import { MONTHS_LONG, addMonths, fmtDate, lastDayOfMonth, parseYmd, periodOf, today } from '../lib/dates';
 import { round2 } from '../lib/money';
 import { accountColor, accountEmoji, alpha, catColor, tint } from '../lib/look';
@@ -198,8 +200,24 @@ export default function Records({ nonce, q: startQ, counts: startCounts, from: s
     if (i >= 0 && listRef.current) listRef.current.scrollToIndex({ index: i, viewOffset: 12, animated: true });
   };
 
+  // 2.8: the jungle river at the top. The canoe carries today's records.
+  const run = useSceneRun(data);
+  const todayYmd = today();
+  const todays = useMemo(() => liveRecords(data).filter((r) => r.date === todayYmd && r.type !== 'transfer' && !isPending(r)), [data.records, todayYmd]);
+  const todayOut = round2(todays.filter((r) => r.type === 'expense').reduce((t, r) => t + (Number(r.amount) || 0), 0));
+  const overJ = useMemo(() => splitOver(data, { flows: app.flows, now: todayYmd }), [app.flows, data.categories, data.split, data.paydays, todayYmd]);
+  const jungle = !searching && !query ? (
+    <View style={{ marginHorizontal: -16, marginTop: -4 }}>
+      <JungleScene w={run.w} fps={run.fps} on={run.on} now={todayYmd}
+        canoe={todays.map((r) => (data.categories[r.categoryId] || {}).emoji || (r.type === 'income' ? '💰' : '🧾'))}
+        todayWords={todays.length ? `${todays.length} ${todays.length === 1 ? 'record' : 'records'} today${todayOut ? `, ${app.money(todayOut)} out` : ''}` : 'Nothing logged today yet'}
+        bad={!!(overJ && overJ.key === 'wants')} badWords={overJ ? `${overJ.name} ${app.money(overJ.spent, { decimals: 0 })} of ${app.money(overJ.target, { decimals: 0 })} this week` : ''}
+        streakWords={`${liveRecords(data).length} records in Bag so far`} />
+    </View>
+  ) : null;
   const header = (
     <View style={{ gap: 12, paddingBottom: 6 }}>
+      {jungle}
       {searching ? <Field value={q} onChangeText={setQ} placeholder="Search names, notes, people, amounts" autoFocus autoCorrect={false} /> : null}
       {query ? (
         <T size={13} color={th.muted} style={{ marginHorizontal: 4 }}>Searching all dates</T>

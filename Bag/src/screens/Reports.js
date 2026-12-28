@@ -29,6 +29,8 @@ import { Appear, Backdrop, Tilt, useShown, useWorldScroll } from '../ui/live';
 import { BalloonScene, Bridge, CityScene, JarScene } from '../ui/scenes';
 import { abroadSummary } from '../lib/abroad';
 import { mixHex } from '../ui/worlds';
+import { ReportsStrip, useSceneRun } from '../ui/tabscenes';
+import { budgetStatus, incomeExpense } from '../lib/ledger';
 
 const short = (s) => { const d = parseYmd(s); return `${d.getDate()} ${MONTHS[d.getMonth()]}`; };
 
@@ -85,6 +87,30 @@ export default function Reports({ nonce, seg: startSeg, recap: startRecap, story
   const now = today();
   const ws = data.weekStart === 0 ? 0 : data.weekStart || 1;
   const lastMonth = addMonths(`${now.slice(0, 7)}-01`, -1).slice(0, 7);
+  // 2.8: the scene strip at the top of each tab, from this month's figures.
+  const run = useSceneRun(data);
+  const strip = useMemo(() => {
+    const ms = periodOf(now, 'month', { weekStart: ws, monthStart: data.monthStartDay || 1 });
+    const ie = incomeExpense(data, ms.from, now, flows);
+    const kept = round2(ie.income - ie.expense);
+    const groc = round2(flows.filter((f) => f.type === 'expense' && f.categoryId === 'groceries' && f.date >= ms.from && f.date <= now).reduce((t, f) => t + Math.abs(f.amount || 0), 0));
+    const bud = live(data.budgets || {}).map((b) => ({ b, s: budgetStatus(data, b, { now, flows }) }));
+    const overB = bud.filter((x) => x.s && x.s.state === 'over');
+    const goal = live(data.goals || {})[0];
+    const gAcc = goal ? data.accounts[goal.accountId] : null;
+    const gBal = gAcc && !gAcc.deleted ? accountBalance(data, gAcc, { flows, homePerUnit: app.homePerUnit }).home : 0;
+    const gPct = goal && goal.target ? Math.max(0, Math.min(100, Math.round((gBal / goal.target) * 100))) : 0;
+    const jarTotal = round2(jars(data).reduce((t, a) => t + accountBalance(data, a, { flows, homePerUnit: app.homePerUnit }).home, 0));
+    return {
+      kept, periodWords: 'this month so far',
+      groceryWords: `Groceries ${app.money(groc)} this month`,
+      spendWords: `${app.money(ie.expense)} spent this month`,
+      overBudget: overB.length > 0,
+      budgetWords: bud.length ? (overB.length ? `${overB.map((x) => x.b.name || (data.categories[x.b.categoryId] || {}).name || 'A budget').join(', ')} went over the wall` : `All ${bud.length} budgets holding`) : 'No budgets set yet',
+      goalPct: gPct, goalWords: goal ? `${goal.name} ${gPct}% of ${app.money(goal.target, { decimals: 0 })}` : '',
+      jarWords: `${app.money(jarTotal)} in your jars`,
+    };
+  }, [flows, data.budgets, data.goals, data.accounts, now]);
 
   const first = useMemo(() => {
     let min = now;
@@ -407,6 +433,7 @@ export default function Reports({ nonce, seg: startSeg, recap: startRecap, story
         </View>
       </View>
       <ScrollView onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 120 + insets.bottom, gap: 14 }}>
+        <View style={{ marginHorizontal: -20, marginTop: -6 }}><ReportsStrip w={run.w} fps={run.fps} on={run.on} now={now} tab={tab} info={strip} money={app.money} /></View>
         <Seg items={[{ id: 'overview', label: 'Overview' }, { id: 'spending', label: 'Spending' }, { id: 'budgets', label: 'Budgets' }]} value={tab} onChange={setTab} />
         {tab === 'crew' ? <CrewPage /> : tab === 'budgets' ? <Budgets /> : tab === 'goals' || tab === 'savings' ? <><SavingsReport /><Goals /></> : tab === 'overview' ? (
           <>
