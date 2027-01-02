@@ -988,7 +988,7 @@ export default function Home() {
             </View>
 
             <View onLayout={(e) => { const { y, height: hh } = e.nativeEvent.layout; if (!tideBox || Math.abs(tideBox.y - y) > 1 || Math.abs(tideBox.h - hh) > 1) setTideBox({ y, h: hh }); }} style={{ marginHorizontal: -18, marginTop: 2 }}>
-              <Tide overlay={sceneOn ? (a) => seaLife({ ...a, ctx: lifeCtx, onTap }) : null} line={line} ticks={ticks} money={money} motion={motion} alive={alive && shownTab !== 0} shown={shownTab} onScrub={setScrub} period={two} periodWord={period} details={details} onTap={toggleDetails} height={176} gold={gold} />
+              <Tide overlayKey={JSON.stringify(lifeCtx)} overlay={sceneOn ? (a) => seaLife({ ...a, ctx: lifeCtx, onTap }) : null} line={line} ticks={ticks} money={money} motion={motion} alive={sceneOnScreen && fps > 0} shown={shownTab} onScrub={setScrub} period={two} periodWord={period} details={details} onTap={toggleDetails} height={176} gold={gold} />
             </View>
             {sceneOn ? <View style={{ marginHorizontal: -18 }}><Promenade w={winW} fps={fps} on={sceneOnScreen} ctx={promCtx} crew={crewShown} onTap={onTap} /></View> : null}
             {two || gold ? (

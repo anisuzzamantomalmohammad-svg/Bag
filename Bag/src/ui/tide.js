@@ -6,12 +6,13 @@
 // Bills and paydays float on the surface on their dates. Drag along it to
 // see any day; a tap shows or hides the figures (same as the old line).
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { PanResponder, View } from 'react-native';
+import { Animated, Easing, PanResponder, View } from 'react-native';
 import Svg, { Circle, Defs, G, Line, LinearGradient, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
 import { feel } from '../lib/feel';
 import { useTheme, F } from './kit';
 import { daysUntil } from '../lib/ledger';
 import { mixHex } from './worlds';
+import { Twinkle } from './motion';
 
 const sm = (e) => (e <= 0 ? 0 : e >= 1 ? 1 : e * e * (3 - 2 * e));
 
@@ -43,32 +44,13 @@ function easeAlong(keys, x) {
   return keys[keys.length - 1][1];
 }
 
-// A clock for the waves: ticks ~25 times a second while `on`.
-function useWaves(on) {
-  const [t, setT] = useState(0);
-  const t0 = useRef(Date.now());
-  useEffect(() => {
-    if (!on) return undefined;
-    let raf = null;
-    let last = 0;
-    const step = () => {
-      const now = Date.now();
-      if (now - last > 100) { last = now; setT((now - t0.current) / 1000); }
-      raf = requestAnimationFrame(step);
-    };
-    raf = requestAnimationFrame(step);
-    return () => raf && cancelAnimationFrame(raf);
-  }, [on]);
-  return t;
-}
-
 const WAVE = [
   { a: [2.4, 0.9], k: [0.035, 0.09], w: [1, -1.5] },
   { a: [1.8, 0.7], k: [0.03, 0.08], w: [0.75, -1] },
   { a: [1.4, 0.5], k: [0.024, 0.065], w: [0.5, -0.7] },
 ];
 
-export default function Tide({ line, ticks = [], onScrub, money, motion = true, alive = true, shown = 1, period = false, details = false, onTap, height, gold = null, periodWord = 'week', overlay = null }) {
+export default function Tide({ line, ticks = [], onScrub, money, motion = true, alive = true, shown = 1, period = false, details = false, onTap, height, gold = null, periodWord = 'week', overlay = null, overlayKey = '' }) {
   const H = height || 180;
   const th = useTheme();
   const [w, setW] = useState(0);
@@ -152,11 +134,17 @@ export default function Tide({ line, ticks = [], onScrub, money, motion = true, 
     return { padL, padR, top, bot, y, xOf, X, base, nowX, pins, targets, lo, hi, topV, jarV, midV, hasJars: jk.length > 0 && jarV.some((v) => v > 0) };
   }, [w, line, period, H, gold]);
 
-  // The water rises from the bottom when Home comes into view.
-  const [rise0, setRise0] = useState(Date.now());
-  useEffect(() => { if (shown) setRise0(Date.now()); }, [shown]);
-  const t = useWaves(alive && motion && !!g);
-  const rise = !motion ? 1 : sm(Math.min(1, (Date.now() - rise0) / 1300));
+  // The water comes up when Home comes into view. The phone slides it; the
+  // picture itself is only drawn again when a figure changes.
+  const up = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    if (!shown || !motion) { up.setValue(1); return undefined; }
+    up.setValue(0);
+    const a = Animated.timing(up, { toValue: 1, duration: 900, easing: Easing.out(Easing.cubic), useNativeDriver: true });
+    a.start();
+    return () => a.stop();
+  }, [shown, motion]);
+  const moving = alive && motion;
 
   const pick = (x) => {
     if (!g) return null;
@@ -167,45 +155,45 @@ export default function Tide({ line, ticks = [], onScrub, money, motion = true, 
   };
   const lastPick = useRef(null);
   const scrubbing = useRef(false);
+  // Where the graph starts on the screen: a finger that lands on a fish still
+  // has to read the right day.
+  const box = useRef(null);
+  const left = useRef(0);
   const stop = () => { lastPick.current = null; scrubbing.current = false; setHover(null); if (onScrub) onScrub(null); };
   const pan = useMemo(() => PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onMoveShouldSetPanResponder: () => true,
     onPanResponderTerminationRequest: () => !scrubbing.current,
-    onPanResponderGrant: () => { scrubbing.current = false; },
+    onPanResponderGrant: () => { scrubbing.current = false; if (box.current && box.current.measureInWindow) box.current.measureInWindow((x) => { left.current = Number(x) || 0; }); },
     onPanResponderMove: (e, gs) => {
       if (!scrubbing.current && Math.abs(gs.dx) < 5) return;
       scrubbing.current = true;
-      const p = pick(e.nativeEvent.locationX);
+      const p = pick(gs.moveX - left.current);
       if (p && p !== lastPick.current) { lastPick.current = p; setHover(p); if (onScrub) onScrub(p); feel.pick(); }
     },
     onPanResponderRelease: () => { const was = scrubbing.current; stop(); if (!was && onTap) onTap(); },
     onPanResponderTerminate: stop,
   }), [g, onTap]);
 
-  let layers = null;
-  let surfaceAt = null;
-  if (g) {
+  // The surface, with a small fixed ripple after today (it's a guess there).
+  const layers = useMemo(() => {
+    if (!g) return null;
     const floor = H - g.bot + 2;
     const amp = (x) => 0.12 + 0.88 * sm((x - g.nowX + 8) / 40);
     let above = null;
-    layers = g.base.map((row, li) => {
+    return g.base.map((row, li) => {
       const wv = WAVE[li];
       const pts = row.map((yy, i) => {
         const x = g.X[i];
-        const still = floor - (floor - yy) * rise;
-        let v = still + (motion ? amp(x) * (wv.a[0] * Math.sin(wv.k[0] * x - wv.w[0] * t) + wv.a[1] * Math.sin(wv.k[1] * x - wv.w[1] * t + 1.3)) : 0);
+        let v = yy + (motion ? amp(x) * (wv.a[0] * Math.sin(wv.k[0] * x) + wv.a[1] * Math.sin(wv.k[1] * x + 1.3)) : 0);
         if (above) v = Math.max(v, above[i][1]);
         return [x, Math.min(floor, v)];
       });
       above = pts;
       return pts;
     });
-    surfaceAt = (x) => {
-      const i = Math.max(0, Math.min(layers[0].length - 1, Math.round(x / 5)));
-      return layers[0][i][1];
-    };
-  }
+  }, [g, H, motion]);
+  const surfaceAt = (x) => layers[0][Math.max(0, Math.min(layers[0].length - 1, Math.round(x / 5)))][1];
 
   const negative = g && g.lo < 0;
   const endV = line.end;
@@ -229,9 +217,8 @@ export default function Tide({ line, ticks = [], onScrub, money, motion = true, 
     </G>
   );
 
-  return (
-    <View onLayout={(e) => setW(e.nativeEvent.layout.width)} style={{ height: H }} {...pan.panHandlers} accessibilityRole="adjustable" accessibilityLabel={`Your balance as a tide. Now ${money(line.now)}${line.fut.length > 1 ? `, about ${money(endV)} by the end` : ''}. Drag along it to see any day.`}>
-      {g && layers ? (
+  const life = useMemo(() => (overlay && layers ? overlay({ g, layers, w, H, on: moving }) : null), [layers, w, H, overlayKey, moving, !!overlay]);
+  const picture = useMemo(() => (!g || !layers ? null : (
         <Svg width={w} height={H}>
           <Defs>
             <LinearGradient id="tdA" x1="0" y1="0" x2="0" y2="1"><Stop offset="0" stopColor={col.top} stopOpacity={dark ? 0.78 : 0.5} /><Stop offset="0.55" stopColor={col.top} stopOpacity={dark ? 0.5 : 0.22} /><Stop offset="1" stopColor={dark ? '#0A1A44' : col.top} stopOpacity={dark ? 0.55 : 0.06} /></LinearGradient>
@@ -249,7 +236,7 @@ export default function Tide({ line, ticks = [], onScrub, money, motion = true, 
               {txt('zero', 4, g.y(0) - 4, '0', th.out, 'start')}
             </G>
           ) : null}
-          {overlay ? overlay({ g, layers, t, w, H }) : null}
+          {life ? life.still : null}
           <Path d={smoothPath(layers[0])} fill="none" stroke={dark ? '#9CC2FF' : col.top} strokeWidth={6} strokeOpacity={0.18} />
           <Path d={smoothPath(layers[0])} fill="none" stroke={dark ? '#D8E7FF' : col.top} strokeWidth={1.6} />
           {period ? <Path d={smoothPath(layers[1])} fill="none" stroke={col.top} strokeOpacity={0.4} strokeWidth={1} /> : null}
@@ -272,13 +259,32 @@ export default function Tide({ line, ticks = [], onScrub, money, motion = true, 
             const x = g.xOf(date);
             return txt(`tk${date}${label}`, Math.max(14, Math.min(w - 14, x)), H - 6, label, label === 'Today' ? th.ink : th.faint, x < 30 ? 'start' : x > w - 30 ? 'end' : 'middle', label === 'Today' ? F.semi : F.regular);
           })}
+        </Svg>
+  )), [layers, life, th, period, periodWord, money(1234.5), JSON.stringify(ticks)]);
+  // Glints on the water after today.
+  const glints = useMemo(() => (!g || !layers ? null : [0.3, 0.7].map((f, k) => {
+    const x = g.nowX + (w - g.nowX) * f;
+    return <Twinkle key={k} on={moving} x={x - 14} y={surfaceAt(x) + 3} width={28} height={8} dur={4200 + k * 1300} phase={k * 0.4} from={0} to={0.7}><Path d="M2 3 q6 -2 12 0 M14 6 q5 -1.6 10 0" stroke="#FFFFFF" strokeWidth={1} fill="none" strokeLinecap="round" /></Twinkle>;
+  })), [layers, moving, w]);
+
+  return (
+    <View ref={box} onLayout={(e) => setW(e.nativeEvent.layout.width)} style={{ height: H, overflow: 'hidden' }} {...pan.panHandlers} accessibilityRole="adjustable" accessibilityLabel={`Your balance as a tide. Now ${money(line.now)}${line.fut.length > 1 ? `, about ${money(endV)} by the end` : ''}. Drag along it to see any day.`}>
+      {picture ? (
+        <Animated.View pointerEvents="box-none" style={{ position: 'absolute', left: 0, top: 0, width: w, height: H, opacity: up.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, 1, 1] }), transform: [{ translateY: up.interpolate({ inputRange: [0, 1], outputRange: [34, 0] }) }] }}>
+          {picture}
+          {glints}
+          {life ? life.movers : null}
+        </Animated.View>
+      ) : null}
+      {hover && layers ? (
+        <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0 }}><Svg width={w} height={H}>
           {hover ? (
             <G>
               <Line x1={hover.x} x2={hover.x} y1={g.top - 10} y2={H - g.bot} stroke={th.ink} strokeOpacity={0.35} strokeDasharray="2 3" />
               <Circle cx={hover.x} cy={surfaceAt(hover.x)} r={6} fill={th.bg} stroke={th.ink} strokeWidth={2.5} />
             </G>
           ) : null}
-        </Svg>
+        </Svg></View>
       ) : null}
     </View>
   );

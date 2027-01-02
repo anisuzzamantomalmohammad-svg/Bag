@@ -9,6 +9,7 @@ import { Animated, Easing, View } from 'react-native';
 import { useTiltShift } from './live';
 import Svg, { Circle, Defs, Ellipse, G, Line, LinearGradient, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
 import { addDays, parseYmd } from '../lib/dates';
+import { Sway } from './motion';
 
 /* ------------------------------ clock ------------------------------ */
 
@@ -56,7 +57,7 @@ export function Drift({ on, y = 0, width, height, from, to, dur, phase = 0, bob 
 }
 
 // A sheet of rain or snow twice the height, sliding down and starting again.
-function RainSheet({ on, w, h, dur, children }) {
+export function RainSheet({ on, w, h, dur, children }) {
   const v = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     if (!on) { v.setValue(0.5); return undefined; }
@@ -246,6 +247,13 @@ function StaticBack({ w, h, base, S, night, rainy, storm, snow, quiet, ghosts, h
 // (just above the water). `ctx` carries what the picture shows; every
 // object you can tap calls onTap(title, words).
 // Each layer keeps its own clock, so Home itself never re-renders for the animation.
+// Draw again only when something it shows has changed. Home makes these
+// objects afresh each time it renders, so compare what's in them.
+function sameLook(a, b) {
+  const ks = Object.keys(b);
+  return ks.length === Object.keys(a).length && ks.every((k) => a[k] === b[k] || (typeof a[k] === 'function' && typeof b[k] === 'function') || (b[k] && typeof b[k] === 'object' && JSON.stringify(a[k]) === JSON.stringify(b[k])));
+}
+
 export const HarbourBack = React.memo(function HarbourBack({ w, h, base, fps, on, ctx, onTap }) {
   // Only fireworks and Doom's lightning still need a JS clock, and only slowly.
   const needClock = !!ctx.goalLit || ctx.mood === 'doom' || ['diwali', 'lunar', 'matariki', 'newyear'].includes(ctx.holiday);
@@ -334,7 +342,7 @@ export const HarbourBack = React.memo(function HarbourBack({ w, h, base, fps, on
   const carCols = ['#E2E8F0', '#F59E0B', '#60A5FA', '#F472B6', '#A3E635'];
   const movers = [];
   const cloudFill = rainy ? (storm ? '#2A1E3A' : '#4A5268') : mix('#3A4A7A', '#FFFFFF', S.L);
-  for (let c = 0; c < (rainy ? 3 : 2); c += 1) movers.push(<Drift key={`cl${c}`} on={moving} y={38 + c * 18} width={120} height={30} from={-130} to={w + 10} dur={(rainy ? 30 : 60) * 1000} phase={(c * 0.37) % 1} pointerEvents="none"><G opacity={rainy ? 0.85 : 0.35 + S.L * 0.4}><Ellipse cx={55} cy={18} rx={46} ry={11} fill={cloudFill} /><Ellipse cx={72} cy={10} rx={24} ry={10} fill={cloudFill} /></G></Drift>);
+  for (let c = 0; c < (rainy ? 3 : 2); c += 1) movers.push(<Drift key={`cl${c}`} on={moving} y={38 + c * 18} width={120} height={30} from={-130} to={w + 10} dur={(rainy ? 30 : 60) * 1000} phase={(c * 0.37) % 1} pointerEvents="none"><G opacity={rainy ? 0.3 : 0.16}><Ellipse cx={55} cy={18} rx={46} ry={11} fill={cloudFill} /><Ellipse cx={72} cy={10} rx={24} ry={10} fill={cloudFill} /></G></Drift>);
   for (let c = 0; c < nCar; c += 1) {
     movers.push(<Drift key={`car${c}`} on={moving} y={base + 9} width={40} height={8} from={-40} to={w} dur={(7 + c * 1.3) * 1000 * pay} phase={(c * 0.31) % 1} pointerEvents="none"><Rect x={0} y={1.4} width={10} height={4} rx={1.5} fill={carCols[c % 5]} />{night > 0.3 ? <Path d="M11 3.4 l22 -2 l0 4Z" fill="#FFF7CC" opacity={0.16 * night} /> : null}</Drift>);
     movers.push(<Drift key={`cab${c}`} on={moving} y={base + 2} width={12} height={8} from={w} to={-14} dur={(8 + c * 1.1) * 1000 * pay} phase={(c * 0.43 + 0.2) % 1} pointerEvents="none"><Rect x={0} y={1.4} width={10} height={4} rx={1.5} fill={['#94A3B8', '#EF4444', '#FDE68A', '#38BDF8', '#C084FC'][c % 5]} /></Drift>);
@@ -361,7 +369,7 @@ export const HarbourBack = React.memo(function HarbourBack({ w, h, base, fps, on
       <Svg width={w} height={h} style={{ position: 'absolute', left: 0, top: 0 }}>{els}</Svg>
     </View>
   );
-});
+}, sameLook);
 
 /* ------------------------------ sea life (drawn inside the tide) ------------------------------ */
 
@@ -392,32 +400,41 @@ export function Toru({ x, y, flip = 1, sad, marks = 0, scarf, scale = 1, k = 'to
 
 // Fish where this week's money is, jellyfish where carried-in money is,
 // a treasure chest and crab in the jar sand. A shark circles any day below 0.
-export function seaLife({ g, layers, t, w, H, ctx, onTap }) {
+// Returns { still, movers }: what's drawn once with the water, and the few
+// things that swim about on their own.
+export function seaLife({ g, layers, w, H, ctx, onTap, on }) {
   if (!g || !layers) return null;
+  const t = 0;
   const out = [];
+  const movers = [];
+  // the lowest the surface gets, and the highest the layer below gets, along a swim
+  const along = (fn, x, by, pick) => { let r = fn(x); for (let d = -by; d <= by; d += 5) r = pick(r, fn(Math.max(0, Math.min(w, x + d)))); return r; };
   ctx = { ...ctx, negX: ctx.negDate && g.xOf ? Math.max(12, Math.min(w - 12, g.xOf(ctx.negDate))) : null };
   const floor = H - g.bot;
   const at = (li, x) => { const row = layers[li]; const i = Math.max(0, Math.min(row.length - 1, Math.round(x / 5))); return row[i][1]; };
   const surf = (x) => at(0, x);
   const mid = (x) => at(1, x);
   const jar = (x) => at(2, x);
-  const mv = (sp, off, dir) => { const x = ((t * sp + off) % (w + 70)) - 35; return dir < 0 ? w - x : x; };
   const crowd = ctx.crowd;
   const nFish = ctx.quiet ? 1 : crowd === 'low' ? 2 : crowd === 'high' ? 5 : 3;
   if (!ctx.storm) {
-    [['clown', 11, 0, 1, 10], ['angel', 8, 120, -1, 18], ['blue', 13, 60, -1, 14], ['puffer', 5, 260, 1, 26], ['clown', 9, 330, -1, 22], ['blue', 10, 200, 1, 30], ['angel', 7, 40, 1, 12], ['puffer', 6, 300, -1, 20]].slice(0, nFish).forEach(([kind, sp, off, dir, dep], i) => {
-      const x = mv(sp, off, dir);
-      const y = surf(x) + dep + Math.sin(t * 1.4 + i) * 2;
-      if (y > surf(x) + 5 && y < (ctx.period ? mid(x) : floor) - 4) out.push(fishOf[kind](x, y, dir, `f${i}`));
+    [['clown', 0.16, 10, 15000], ['angel', 0.82, 18, 19000], ['blue', 0.6, 14, 13000], ['puffer', 0.34, 26, 24000], ['clown', 0.72, 24, 16000]].slice(0, nFish).forEach(([kind, fx, dep, dur], i) => {
+      // swim less far when the water slopes, so nobody leaves their own layer
+      for (let by = 34; by >= 10; by -= 8) {
+        const x = Math.max(by + 10, Math.min(w - by - 10, fx * w));
+        const y = along(surf, x, by, Math.max) + dep * (by / 34);
+        const under = ctx.period ? along(mid, x, by, Math.min) : floor;
+        if (y < under - 5) { movers.push(<Sway key={`f${i}`} on={on} x={x} y={y} width={22} height={16} by={by} dur={dur} phase={(i * 0.37) % 1} turn pointerEvents="none">{fishOf[kind](0, 0, 1, 'a')}</Sway>); break; }
+      }
     });
   }
   // jellyfish in the carried-in layer
   if (ctx.period) {
-    [[7, 40, 1], [5, 250, -1]].slice(0, crowd === 'high' ? 2 : 1).forEach(([sp, off, dir], i) => {
-      const x = mv(sp, off, dir);
-      const top = Math.max(surf(x), mid(x));
-      const y = top + 12 + Math.sin(t * 0.8 + i) * 4;
-      if (y < (g.hasJars ? jar(x) : floor) - 4) out.push(<G key={`j${i}`} opacity={0.8} onPress={() => onTap('Jellyfish · money carried in', ctx.carriedWords)}><Path d={`M${x - 6} ${y} Q${x} ${y - 8} ${x + 6} ${y}Z`} fill="#F9A8D4" />{[-4, -1.4, 1.4, 4].map((q) => <Path key={q} d={`M${x + q} ${y} q${Math.sin(t * 3 + q) * 2} 4 0 8`} stroke="#FBCFE8" strokeWidth={0.6} fill="none" />)}</G>);
+    [0.3, 0.75].slice(0, crowd === 'high' ? 2 : 1).forEach((fx, i) => {
+      const x = fx * w;
+      const top = Math.max(along(surf, x, 14, Math.max), along(mid, x, 14, Math.max));
+      const y = top + 14;
+      if (y < (g.hasJars ? along(jar, x, 14, Math.min) : floor) - 8) movers.push(<Sway key={`j${i}`} on={on} x={x} y={y} width={18} height={22} by={12} bob={1.5} dur={26000} phase={i * 0.5}><G opacity={0.8} onPress={() => onTap('Jellyfish · money carried in', ctx.carriedWords)}><Path d="M-6 0 Q0 -8 6 0Z" fill="#F9A8D4" />{[-4, -1.4, 1.4, 4].map((d) => <Path key={d} d={`M${d} 0 q1 4 0 8`} stroke="#F9A8D4" strokeWidth={0.8} fill="none" />)}<Rect x={-8} y={-9} width={16} height={18} fill="#000" fillOpacity={0.001} /></G></Sway>);
     });
   }
   // fog over a day that has a bill with no amount yet
@@ -443,12 +460,14 @@ export function seaLife({ g, layers, t, w, H, ctx, onTap }) {
   }
   // Toru: swims in the clear water; on a bad week he waits on the first day below 0.
   if (!ctx.quiet) {
-    let tx = g.nowX + 30 + Math.sin(t * 0.25) * 40;
-    let ty = surf(tx) + 14;
-    let flip = Math.cos(t * 0.25) > 0 ? 1 : -1;
-    if (ctx.negX != null) { tx = ctx.negX; ty = Math.min(floor - 6, g.y(0) + 6); flip = 1; }
-    out.push(<Toru key="toru" x={tx} y={ty} flip={flip} sad={ctx.storm} marks={ctx.marks} scarf={ctx.scarf} onPress={() => onTap('Toru · bills', ctx.toruWords)} />);
-    if (ctx.negX != null) out.push(<SvgText key="toruP" x={tx - 3} y={ty - 12} fontSize={9}>⬇</SvgText>);
+    const bad = ctx.negX != null;
+    const by = bad ? 0 : 24;
+    const tx = bad ? ctx.negX : Math.max(by + 16, Math.min(w - by - 16, g.nowX + 34));
+    const ty = bad ? Math.min(floor - 6, g.y(0) + 6) : Math.min(floor - 7, along(surf, tx, by, Math.max) + 13);
+    const toru = (x, y) => <Toru key="toru" x={x} y={y} sad={ctx.storm} marks={ctx.marks} scarf={ctx.scarf} onPress={() => onTap('Toru · bills', ctx.toruWords)} />;
+    if (bad) out.push(toru(tx, ty));
+    else movers.push(<Sway key="toru" on={on} x={tx} y={ty} width={34} height={22} by={by} dur={25000} turn>{toru(0, 2)}</Sway>);
+    if (bad) out.push(<SvgText key="toruP" x={tx - 3} y={ty - 12} fontSize={9}>⬇</SvgText>);
   }
   // your own boat at today; it grows as you do
   {
@@ -467,10 +486,8 @@ export function seaLife({ g, layers, t, w, H, ctx, onTap }) {
   }
   // a bill you just paid sails off the water
   if (ctx.sail) {
-    const u = (t % 6) / 6;
-    const sx = g.nowX + u * (w - g.nowX + 40);
-    const sy = surf(Math.min(w - 1, sx));
-    out.push(<G key="sail" opacity={1 - u * 0.8} transform={`translate(${sx} ${sy - 1})`} onPress={() => onTap(`${ctx.sail.emoji} ${ctx.sail.name} paid`, 'The boat sails off. It leaves Toru\'s shell too')}><Path d="M-11 -1 L11 -1 L8 5 L-8 5Z" fill="#CBD5E1" stroke="#0B1226" strokeWidth={0.6} /><Rect x={-0.6} y={-15} width={1.2} height={14} fill="#E2E8F0" /><Path d="M0.6 -15 L9 -4 L0.6 -3Z" fill="#F8FAFC" /><SvgText x={-7} y={-5} fontSize={8}>{ctx.sail.emoji}</SvgText></G>);
+    const sy = along(surf, (g.nowX + w) / 2, (w - g.nowX) / 2, Math.min);
+    movers.push(<Drift key="sail" on={on} y={sy - 19} width={26} height={26} from={g.nowX} to={w + 4} dur={9000}><G transform="translate(12 18)" onPress={() => onTap(`${ctx.sail.emoji} ${ctx.sail.name} paid`, 'The boat sails off. It leaves Toru\'s shell too')}><Path d="M-11 -1 L11 -1 L8 5 L-8 5Z" fill="#CBD5E1" stroke="#0B1226" strokeWidth={0.6} /><Rect x={-0.6} y={-15} width={1.2} height={14} fill="#E2E8F0" /><Path d="M0.6 -15 L9 -4 L0.6 -3Z" fill="#F8FAFC" /><SvgText x={-7} y={-5} fontSize={8}>{ctx.sail.emoji}</SvgText></G></Drift>);
   }
   // a bad week: rubbish on the surface, a shark round the day below 0
   if (ctx.mood !== 'clear' && ctx.overWants) {
@@ -478,12 +495,10 @@ export function seaLife({ g, layers, t, w, H, ctx, onTap }) {
     out.push(<SvgText key="junk" x={bx} y={surf(bx) + 3} fontSize={7} opacity={0.8} onPress={() => onTap('Rubbish in the water', ctx.overWants)}>🥤</SvgText>);
   }
   if (ctx.negX != null) {
-    const a = t * 0.9;
-    const sx = ctx.negX + Math.cos(a) * 22;
-    const sy = Math.min(surf(sx), floor - 6);
-    out.push(<Path key="shark" d={`M${sx - 4} ${sy} L${sx} ${sy - 8} L${sx + 4} ${sy}Z`} fill="#334155" onPress={() => onTap('Shark · circles below 0', ctx.negWords)} />);
+    const sy = Math.min(along(surf, ctx.negX, 22, Math.max), floor - 6);
+    movers.push(<Sway key="shark" on={on} x={ctx.negX} y={sy - 4} width={16} height={12} by={20} dur={7000}><Path d="M-4 4 L0 -4 L4 4Z" fill="#334155" onPress={() => onTap('Shark · circles below 0', ctx.negWords)} /></Sway>);
   }
-  return out;
+  return { still: out, movers };
 }
 
 /* ------------------------------ promenade ------------------------------ */
@@ -635,4 +650,4 @@ export const Promenade = React.memo(function Promenade({ w, height = 70, fps, on
     }
   }
   return <View style={{ width: w, height, overflow: 'hidden' }}>{deck}{walkers}<Svg width={w} height={height} style={{ position: 'absolute', left: 0, top: 0 }}>{els}</Svg></View>;
-});
+}, sameLook);
