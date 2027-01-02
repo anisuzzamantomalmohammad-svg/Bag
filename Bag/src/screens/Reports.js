@@ -635,12 +635,31 @@ function MoneyGraph({ lines, word, total, money, motion, saved }) {
   const first = lines.pts[0] || { date: '' };
   return (
     <View>
-      <View style={{ flexDirection: 'row', gap: 8 }}>
-        <KeyCard color={th.lineIn} label="Cash in" value={money(lines.cashIn)} />
-        <KeyCard color={th.out} label="Spent" value={money(lines.out)} />
-        {saved ? <KeyCard color={th.gold} label="Into jars" value={money(saved.saved, { plus: saved.saved > 0 })} /> : null}
-      </View>
-      {round2(lines.carried + lines.opening) !== 0 ? <T size={11.5} color={th.faint} style={{ marginTop: 5 }}>{`The blue line also starts with ${money(round2(lines.carried + lines.opening))} you already had${lines.opening ? ' (opening balances)' : ''}.`}</T> : null}
+      {/* 2.8.2: the month as one plain sum: what you had, plus what came in, minus what went out. */}
+      {(() => {
+        const had = round2(lines.carried + lines.opening);
+        const per = word || 'this month';
+        const Sum = ({ sign, label, sub, value, color, bold }) => (
+          <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 34, gap: 8 }}>
+            <T size={15} weight="semi" color={th.faint} style={{ width: 16, textAlign: 'center' }}>{sign}</T>
+            <View style={{ flex: 1 }}>
+              <T size={bold ? 15 : 14} weight={bold ? 'semi' : undefined} color={color || th.ink}>{label}</T>
+              {sub ? <T size={11.5} color={th.faint}>{sub}</T> : null}
+            </View>
+            <T size={bold ? 17 : 15} weight="semi" color={color || th.ink}>{value}</T>
+          </View>
+        );
+        return (
+          <View style={{ backgroundColor: alpha(th.ink, 0.04), borderRadius: 14, paddingHorizontal: 12, paddingVertical: 6 }}>
+            {had !== 0 || !total ? <Sum sign=" " label={total ? 'Opening balances' : 'Carried in'} sub={total ? 'What your accounts started with' : `What you had at the start`} value={money(had)} color={th.muted} /> : null}
+            <Sum sign="+" label={`Earned ${per}`} sub="Pay and other money in" value={money(lines.cashIn)} color={th.lineIn} />
+            <Sum sign="−" label={`Spent ${per}`} value={money(lines.out)} color={th.out} />
+            <View style={{ height: 1, backgroundColor: th.line, marginVertical: 4 }} />
+            <Sum sign="=" label="You have now" sub="The gap between the blue and pink lines" value={money(lines.gap)} bold color={lines.gap < 0 ? th.out : th.ink} />
+            {saved && saved.saved > 0 ? <T size={12} color={th.gold} style={{ marginLeft: 24, marginBottom: 4 }}>{`Of that, ${money(saved.saved)} went into your jars ${per}.`}</T> : null}
+          </View>
+        );
+      })()}
       <Pressable onPress={() => setOpen(!open)} accessibilityRole="button" accessibilityLabel={`Money in ${money(lines.in)} and money out ${money(lines.out)}. The gap, ${money(lines.gap)}, is what you have. Tap for details.`} onLayout={(e) => setW(e.nativeEvent.layout.width)} style={{ height: H, marginTop: 6 }}>
         {g ? (
           <Svg width={w} height={H}>

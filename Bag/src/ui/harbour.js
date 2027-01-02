@@ -5,7 +5,7 @@
 // the promenade only when your records give them a reason.
 // Nothing here changes a number: every figure it shows is passed in.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, View } from 'react-native';
+import { Animated, Easing, View } from 'react-native';
 import { useTiltShift } from './live';
 import Svg, { Circle, Defs, Ellipse, G, Line, LinearGradient, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
 import { addDays, parseYmd } from '../lib/dates';
@@ -30,6 +30,45 @@ export function useClock(fps, on) {
     return () => raf && cancelAnimationFrame(raf);
   }, [on, fps]);
   return t;
+}
+
+// 2.8.2: something that moves across the screen on the phone's own animation
+// thread. Nothing in JavaScript runs per frame, so it costs almost nothing.
+export function Drift({ on, y = 0, width, height, from, to, dur, phase = 0, bob = 0, children, pointerEvents = 'box-none' }) {
+  const v = useRef(new Animated.Value(phase)).current;
+  const b = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (!on) { v.setValue(phase); return undefined; }
+    const one = () => Animated.sequence([Animated.timing(v, { toValue: 0, duration: 0, useNativeDriver: true }), Animated.timing(v, { toValue: 1, duration: dur, easing: Easing.linear, useNativeDriver: true })]);
+    const run = Animated.sequence([Animated.timing(v, { toValue: 1, duration: Math.max(1, dur * (1 - phase)), easing: Easing.linear, useNativeDriver: true }), Animated.loop(one())]);
+    run.start();
+    let bb = null;
+    if (bob) { bb = Animated.loop(Animated.sequence([Animated.timing(b, { toValue: 1, duration: 1400, easing: Easing.inOut(Easing.sin), useNativeDriver: true }), Animated.timing(b, { toValue: 0, duration: 1400, easing: Easing.inOut(Easing.sin), useNativeDriver: true })])); bb.start(); }
+    return () => { run.stop(); if (bb) bb.stop(); };
+  }, [on, dur]);
+  const tx = v.interpolate({ inputRange: [0, 1], outputRange: [from, to] });
+  const ty = b.interpolate({ inputRange: [0, 1], outputRange: [0, bob] });
+  return (
+    <Animated.View pointerEvents={pointerEvents} style={{ position: 'absolute', left: 0, top: y, width, height, transform: [{ translateX: tx }, { translateY: ty }] }}>
+      <Svg width={width} height={height}>{children}</Svg>
+    </Animated.View>
+  );
+}
+
+// A sheet of rain or snow twice the height, sliding down and starting again.
+function RainSheet({ on, w, h, dur, children }) {
+  const v = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (!on) { v.setValue(0.5); return undefined; }
+    const a = Animated.loop(Animated.sequence([Animated.timing(v, { toValue: 0, duration: 0, useNativeDriver: true }), Animated.timing(v, { toValue: 1, duration: dur, easing: Easing.linear, useNativeDriver: true })]));
+    a.start();
+    return () => a.stop();
+  }, [on, dur]);
+  return (
+    <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 0, top: -h, width: w, height: h * 2, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [0, h] }) }] }}>
+      <Svg width={w} height={h * 2}>{children}</Svg>
+    </Animated.View>
+  );
 }
 
 /* ------------------------------ place, sun, season ------------------------------ */
@@ -208,7 +247,9 @@ function StaticBack({ w, h, base, S, night, rainy, storm, snow, quiet, ghosts, h
 // object you can tap calls onTap(title, words).
 // Each layer keeps its own clock, so Home itself never re-renders for the animation.
 export const HarbourBack = React.memo(function HarbourBack({ w, h, base, fps, on, ctx, onTap }) {
-  const t = useClock(fps, on);
+  // Only fireworks and Doom's lightning still need a JS clock, and only slowly.
+  const needClock = !!ctx.goalLit || ctx.mood === 'doom' || ['diwali', 'lunar', 'matariki', 'newyear'].includes(ctx.holiday);
+  const t = useClock(needClock ? Math.min(fps, 4) : 0, on);
   const { hour, sun, mood, snow, holiday, quiet, ghosts, cracks, goalLit, monday, crowd, shop, monthPart } = ctx;
   const sh = skyHour(hour, sun);
   const S = skyAt(sh);
@@ -241,14 +282,6 @@ export const HarbourBack = React.memo(function HarbourBack({ w, h, base, fps, on
     if (off > 0.5) els.push(<Circle key="moonS" cx={x - off * 0.85} cy={y - 1} r={10.6} fill={mix(S.b, S.c, 0.2)} opacity={night * mf} />);
     els.push(<Circle key="moonT" cx={x} cy={y} r={18} fill="#000" fillOpacity={0.001} onPress={() => onTap('Moon · how far through the month', `${Math.round(monthPart * 100)}% of the month gone`)} />);
   }
-  // clouds, rain, snow
-  const cl = rainy ? 3 : 2;
-  for (let c = 0; c < cl; c += 1) {
-    const cx = ((c * 97 + t * (rainy ? 10 : 4)) % (w + 120)) - 60;
-    const cy = 50 + c * 18;
-    const fill = rainy ? (storm ? '#2A1E3A' : '#4A5268') : mix('#3A4A7A', '#FFFFFF', S.L);
-    els.push(<G key={`c${c}`} opacity={rainy ? 0.85 : 0.35 + S.L * 0.4}><Ellipse cx={cx} cy={cy} rx={46 + c * 4} ry={12} fill={fill} /><Ellipse cx={cx + 18} cy={cy - 8} rx={26} ry={11} fill={fill} /></G>);
-  }
   // holiday sky
   if (holiday === 'eid') els.push(<Path key="cres" d="M60 52 a12 12 0 1 0 10 18 a9 9 0 1 1 -10 -18Z" fill="#F4C64E" opacity={0.5 + 0.5 * night} />);
   if (holiday === 'matariki') [[0, 0], [6, -3], [11, 1], [4, 5], [9, 7], [15, -2], [2, -7], [13, 6], [7, 10]].forEach(([a, b], k) => els.push(<Circle key={`mt${k}`} cx={w * 0.66 + a * 1.5} cy={48 + b * 1.5} r={k ? 1.1 : 1.7} fill="#E0F2FE" opacity={Math.max(0.45, night)} />));
@@ -273,67 +306,10 @@ export const HarbourBack = React.memo(function HarbourBack({ w, h, base, fps, on
       }
     }
   }
-  // traffic: headlights one way, tail lights the other (more on payday)
-  const nCar = quiet ? 1 : crowd === 'low' ? 2 : crowd === 'high' ? 5 : 3;
-  const pay = ctx.payday ? 2.4 : 1;
-  for (let c = 0; c < nCar; c += 1) {
-    const x = ((t * (60 + c * 9) * pay + c * 80) % (w + 120)) - 60;
-    els.push(<Rect key={`car${c}`} x={x} y={base + 10.4} width={10} height={4} rx={1.5} fill={['#E2E8F0', '#F59E0B', '#60A5FA', '#F472B6', '#A3E635', '#EF4444', '#FDE68A', '#C084FC'][c]} />);
-    if (night > 0.3) els.push(<Path key={`hl${c}`} d={`M${x + 11} ${base + 12.4} l${22} -2 l0 4Z`} fill="#FFF7CC" opacity={0.16 * night} />);
-    const x2 = w - (((t * (50 + c * 11) * pay + c * 95) % (w + 120)) - 60);
-    els.push(<Rect key={`car2${c}`} x={x2 - 10} y={base + 3.4} width={10} height={4} rx={1.5} fill={['#94A3B8', '#EF4444', '#FDE68A', '#38BDF8', '#C084FC', '#F8FAFC', '#22C55E', '#FB923C'][c]} />);
-  }
-  {
-    const bx = ((t * 34 * pay) % (w + 180)) - 90;
-    els.push(<G key="bus"><Rect x={bx} y={base + 1} width={34} height={11} rx={2.5} fill="#F4C64E" /><Rect x={bx + 3} y={base + 3} width={26} height={4} rx={1} fill="#1E293B" /></G>);
-    if (shop) {
-      const tx = ((t * 24 * pay + 200) % (w + 240)) - 120;
-      els.push(<G key="truck" onPress={() => onTap(`${shop.name} truck · from Spending`, shop.words)}><Rect x={tx} y={base} width={44} height={12} rx={1.5} fill="#FDE047" /><SvgText x={tx + 22} y={base + 8.4} fontSize={5.6} textAnchor="middle" fill="#111" fontWeight="800">{shop.name.toUpperCase().slice(0, 12)}</SvgText><Rect x={tx + 44} y={base + 3} width={10} height={9} rx={1.5} fill="#E2E8F0" /></G>);
-    }
-  }
-  // far harbour life
-  {
-    const fy = base + 44;
-    const fx = ((t * 8) % (w + 180)) - 90;
-    els.push(<G key="ferry" onPress={() => onTap('Ferry · takes bills on their due day', ctx.ferryWords || 'Nothing due this week')}><Path d={`M${fx} ${fy} L${fx + 54} ${fy} L${fx + 48} ${fy + 7} L${fx + 6} ${fy + 7}Z`} fill="#E2E8F0" /><Rect x={fx + 10} y={fy - 7} width={32} height={7} rx={1} fill="#CBD5E1" /><Rect x={fx + 30} y={fy - 13} width={6} height={6} fill="#E11D48" /></G>);
-    if (!quiet) {
-      const kx = ((t * 7 + 40) % (w + 100)) - 50;
-      els.push(<G key="kayak"><Path d={`M${kx - 9} ${base + 36} Q${kx} ${base + 39} ${kx + 9} ${base + 36}Z`} fill="#F59E0B" /><Circle cx={kx} cy={base + 32} r={1.8} fill="#F4C7A1" /></G>);
-    }
-    if (mood === 'clear' && ctx.deep) {
-      const cyc = (t % 14) / 14;
-      if (cyc < 0.35) {
-        const u = cyc / 0.35;
-        [0, 1].forEach((k) => {
-          const dx = w * 0.33 + k * 16 + u * 60;
-          const dy = base + 56 - Math.sin(Math.max(0, Math.min(1, u * 1.2 - k * 0.15)) * Math.PI) * 16;
-          els.push(<Path key={`dol${k}`} d={`M${dx - 8} ${dy} Q${dx - 2} ${dy - 4} ${dx + 6} ${dy - 1} Q${dx + 9} ${dy} ${dx + 10} ${dy + 1} Q${dx + 2} ${dy + 2} ${dx - 8} ${dy}Z`} fill="#94A3B8" />);
-        });
-      }
-    }
-    els.push(<G key="seal" onPress={() => onTap('Seal · lives on the rock', mood === 'clear' ? 'He\'s happy. So is your week' : 'Even he thinks this week is rough')}><Ellipse cx={w - 40} cy={base + 28} rx={5} ry={2.6} fill="#57534E" /><Circle cx={w - 35} cy={base + 26} r={2} fill="#57534E" /></G>);
-  }
-  // lighthouse beam at night, and a flash on Monday morning
-  if (night > 0.2) {
-    const ba = t * 0.5;
-    const lx = w - 30;
-    els.push(<Path key="beam" d={`M${lx} ${base - 36} L${lx - Math.cos(ba) * w} ${base - 36 + Math.sin(ba) * 30 - 14} L${lx - Math.cos(ba) * w} ${base - 36 + Math.sin(ba) * 30 + 14}Z`} fill="#FFE6A8" opacity={night * (0.05 + 0.05 * Math.cos(ba))} />);
-  }
-  if (monday) {
-    const fl = Math.max(0, 1 - (t % 5) / 1.3);
-    els.push(<Circle key="flash" cx={w - 30} cy={base - 36} r={8 + fl * 30} fill="#FFE6A8" opacity={fl * 0.5} onPress={() => onTap('Lighthouse · Monday tide report', monday)} />);
-  }
-  // rain or snow
-  if (rainy) {
-    const n = storm ? 26 : 16;
-    for (let r = 0; r < n; r += 1) {
-      const rx = ((r * 37 + t * (snow ? 14 : 90)) % (w + 40)) - 20;
-      const ry = (r * 53 + t * (snow ? 40 : storm ? 320 : 220)) % h;
-      els.push(snow ? <Circle key={`rn${r}`} cx={rx} cy={ry} r={1.3} fill="#F8FAFC" opacity={0.8} /> : <Line key={`rn${r}`} x1={rx} y1={ry} x2={rx - 3} y2={ry + 9} stroke="#CBD5E1" opacity={0.35} />);
-    }
-  } else if (snow) {
-    for (let r = 0; r < 14; r += 1) els.push(<Circle key={`sf${r}`} cx={((r * 61 + t * 10) % (w + 20)) - 10} cy={(r * 41 + t * 22) % h} r={1.1} fill="#F8FAFC" opacity={0.55} />);
-  }
+  // the seal, a still beam and the Monday flash ring (no per-frame drawing)
+  els.push(<G key="seal" onPress={() => onTap('Seal · lives on the rock', mood === 'clear' ? 'He\'s happy. So is your week' : 'Even he thinks this week is rough')}><Ellipse cx={w - 40} cy={base + 28} rx={5} ry={2.6} fill="#57534E" /><Circle cx={w - 35} cy={base + 26} r={2} fill="#57534E" /></G>);
+  if (night > 0.2) els.push(<Path key="beam" d={`M${w - 30} ${base - 36} L${-10} ${base - 60} L${-10} ${base - 30}Z`} fill="#FFE6A8" opacity={night * 0.06} />);
+  if (monday) els.push(<G key="flash" onPress={() => onTap('Lighthouse · Monday tide report', monday)}><Circle cx={w - 30} cy={base - 36} r={16} fill="#FFE6A8" opacity={0.35} /></G>);
   // Doom: only at 3 or more bad signs. He wrecks the picture, never the numbers.
   if (storm) {
     // Kept to the left, clear of the balance in the middle.
@@ -351,9 +327,37 @@ export const HarbourBack = React.memo(function HarbourBack({ w, h, base, fps, on
   }
   // Tilt the phone: the city shifts a little against the sky and the moving layer.
   const shift = useTiltShift(5);
+  // Everything that travels does it on the native thread (see Drift).
+  const moving = on && fps > 0;
+  const pay = ctx.payday ? 0.45 : 1;
+  const nCar = quiet ? 1 : crowd === 'low' ? 2 : crowd === 'high' ? 5 : 3;
+  const carCols = ['#E2E8F0', '#F59E0B', '#60A5FA', '#F472B6', '#A3E635'];
+  const movers = [];
+  const cloudFill = rainy ? (storm ? '#2A1E3A' : '#4A5268') : mix('#3A4A7A', '#FFFFFF', S.L);
+  for (let c = 0; c < (rainy ? 3 : 2); c += 1) movers.push(<Drift key={`cl${c}`} on={moving} y={38 + c * 18} width={120} height={30} from={-130} to={w + 10} dur={(rainy ? 30 : 60) * 1000} phase={(c * 0.37) % 1} pointerEvents="none"><G opacity={rainy ? 0.85 : 0.35 + S.L * 0.4}><Ellipse cx={55} cy={18} rx={46} ry={11} fill={cloudFill} /><Ellipse cx={72} cy={10} rx={24} ry={10} fill={cloudFill} /></G></Drift>);
+  for (let c = 0; c < nCar; c += 1) {
+    movers.push(<Drift key={`car${c}`} on={moving} y={base + 9} width={40} height={8} from={-40} to={w} dur={(7 + c * 1.3) * 1000 * pay} phase={(c * 0.31) % 1} pointerEvents="none"><Rect x={0} y={1.4} width={10} height={4} rx={1.5} fill={carCols[c % 5]} />{night > 0.3 ? <Path d="M11 3.4 l22 -2 l0 4Z" fill="#FFF7CC" opacity={0.16 * night} /> : null}</Drift>);
+    movers.push(<Drift key={`cab${c}`} on={moving} y={base + 2} width={12} height={8} from={w} to={-14} dur={(8 + c * 1.1) * 1000 * pay} phase={(c * 0.43 + 0.2) % 1} pointerEvents="none"><Rect x={0} y={1.4} width={10} height={4} rx={1.5} fill={['#94A3B8', '#EF4444', '#FDE68A', '#38BDF8', '#C084FC'][c % 5]} /></Drift>);
+  }
+  movers.push(<Drift key="bus" on={moving} y={base} width={36} height={14} from={-40} to={w} dur={16000 * pay} phase={0.2} pointerEvents="none"><Rect x={0} y={1} width={34} height={11} rx={2.5} fill="#F4C64E" /><Rect x={3} y={3} width={26} height={4} rx={1} fill="#1E293B" /></Drift>);
+  if (shop) movers.push(<Drift key="truck" on={moving} y={base} width={56} height={14} from={-60} to={w} dur={22000 * pay} phase={0.65}><G onPress={() => onTap(`${shop.name} truck · from Spending`, shop.words)}><Rect x={0} y={0} width={44} height={12} rx={1.5} fill="#FDE047" /><SvgText x={22} y={8.4} fontSize={5.6} textAnchor="middle" fill="#111" fontWeight="800">{shop.name.toUpperCase().slice(0, 12)}</SvgText><Rect x={44} y={3} width={10} height={9} rx={1.5} fill="#E2E8F0" /></G></Drift>);
+  movers.push(<Drift key="ferry" on={moving} y={base + 30} width={56} height={22} from={-60} to={w} dur={45000} phase={0.3} bob={1.5}><G onPress={() => onTap('Ferry · takes bills on their due day', ctx.ferryWords || 'Nothing due this week')}><Path d="M0 14 L54 14 L48 21 L6 21Z" fill="#E2E8F0" /><Rect x={10} y={7} width={32} height={7} rx={1} fill="#CBD5E1" /><Rect x={30} y={1} width={6} height={6} fill="#E11D48" /></G></Drift>);
+  if (!quiet) movers.push(<Drift key="kayak" on={moving} y={base + 28} width={20} height={12} from={-20} to={w} dur={60000} phase={0.55} bob={1} pointerEvents="none"><Path d="M1 8 Q10 11 19 8Z" fill="#F59E0B" /><Circle cx={10} cy={4} r={1.8} fill="#F4C7A1" /></Drift>);
+  // rain or snow: one sheet that falls on a loop
+  if (rainy || snow) {
+    const drops = [];
+    const n = rainy ? (storm ? 26 : 16) : 12;
+    for (let r = 0; r < n; r += 1) {
+      const rx = (r * 37) % w;
+      const ry = (r * 53) % h;
+      [0, h].forEach((o) => drops.push(snow ? <Circle key={`d${r}-${o}`} cx={rx} cy={ry + o} r={1.2} fill="#F8FAFC" opacity={0.7} /> : <Line key={`d${r}-${o}`} x1={rx} y1={ry + o} x2={rx - 3} y2={ry + o + 9} stroke="#CBD5E1" opacity={0.35} />));
+    }
+    movers.push(<RainSheet key="rain" on={moving} w={w} h={h} dur={snow ? 9000 : storm ? 900 : 1400}>{drops}</RainSheet>);
+  }
   return (
-    <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, top: 0, width: w, height: h }}>
+    <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, top: 0, width: w, height: h, overflow: 'hidden' }}>
       <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: -6, top: 0, width: w + 12, height: h }, shift]}>{stat}</Animated.View>
+      {movers}
       <Svg width={w} height={h} style={{ position: 'absolute', left: 0, top: 0 }}>{els}</Svg>
     </View>
   );
@@ -538,7 +542,8 @@ const CREW_LOOK = {
 };
 
 export const Promenade = React.memo(function Promenade({ w, height = 70, fps, on, ctx, crew, onTap }) {
-  const t = useClock(fps, on);
+  // Walkers move natively (Drift); a JS clock only runs for a just-now event.
+  const t = useClock(ctx.coffeeNow || ctx.catch ? Math.min(fps, 6) : 0, on);
   const PY = 6;
   const lane = PY + 30;
   const lane2 = PY + 52;
@@ -565,24 +570,9 @@ export const Promenade = React.memo(function Promenade({ w, height = 70, fps, on
   }
   // background crowd (more with Activity: High), runs for cover in a storm
   if (!ctx.quiet) {
-    const n = ctx.storm ? 2 : ctx.crowd === 'low' ? 1 : ctx.crowd === 'high' ? 5 : 3;
-    for (let i = 0; i < n; i += 1) {
-      const dir = i % 2 ? -1 : 1;
-      const sp = ctx.storm ? 30 + i * 3 : 8 + ((i * 7) % 14);
-      let x = ((t * sp + i * 70) % (w + 80)) - 40;
-      if (dir < 0) x = w - x;
-      const c = ['#E11D48', '#60A5FA', '#34D399', '#A78BFA', '#FBBF24', '#F472B6', '#22D3EE', '#FB923C'][i];
-      const bike = !ctx.storm && i % 3 === 1;
-      els.push(
-        <G key={`p${i}`} transform={`translate(${x} ${i % 2 ? lane2 : lane}) scale(${dir} 1)`}>
-          {bike ? [<Circle key="w1" cx={-7} cy={-2.6} r={3.4} fill="none" stroke="#CBD5E1" />, <Circle key="w2" cx={7} cy={-2.6} r={3.4} fill="none" stroke="#CBD5E1" />, <Path key="fr" d="M-7 -2.6 L-1 -8 L5 -8 L7 -2.6" stroke={c} strokeWidth={1.3} fill="none" />, <G key="rd" transform="translate(-1 -6)">{body('#1E293B', i)}</G>]
-            : [...body(c, i), ...legs(t, i, ctx.storm ? 2.4 : 1), ...(ctx.mood !== 'clear' && !ctx.snow && i % 2 ? [<Path key="um" d="M-9 -20 q9 -9 18 0Z" fill={['#EF4444', '#3B82F6', '#FACC15'][i % 3]} />] : [])]}
-        </G>,
-      );
-    }
     // a good week (or payday): people dancing
     if (ctx.mood === 'clear' && (ctx.payday || ctx.kept > 0)) for (let c = 0; c < (ctx.payday ? 3 : 1); c += 1) {
-      const j = Math.abs(Math.sin(t * 7 + c)) * 5;
+      const j = 0;
       els.push(<G key={`dn${c}`} transform={`translate(${w * 0.62 + c * 16} ${lane - j})`}>{body(['#F472B6', '#22D3EE', '#FBBF24', '#34D399'][c], c + 2)}</G>);
     }
     // a payment back: the fisher pulls it in
@@ -618,7 +608,7 @@ export const Promenade = React.memo(function Promenade({ w, height = 70, fps, on
     if (c.id === 'toru') return; // Toru lives in the water
     const base = spots[c.id] * w;
     const x = c.id === 'zara' || c.id === 'rio' ? base + Math.sin(t * 0.3 + i) * 30 : base;
-    els.push(<G key={`cr${c.id}`} transform={`translate(${x} ${i % 2 ? lane2 : lane})`} onPress={() => onTap(`${c.name} · ${c.role || ''}`.replace(/ · $/, ''), c.why)}>{CREW_LOOK[c.id] ? CREW_LOOK[c.id](((t + i * 1.3) % 4) < 0.12, c.mood) : null}{!ctx.still ? legs(t * 0.4, i) : null}<Rect x={-10} y={-22} width={20} height={26} fill="#000" fillOpacity={0.001} /></G>);
+    els.push(<G key={`cr${c.id}`} transform={`translate(${x} ${i % 2 ? lane2 : lane})`} onPress={() => onTap(`${c.name} · ${c.role || ''}`.replace(/ · $/, ''), c.why)}>{CREW_LOOK[c.id] ? CREW_LOOK[c.id](((t + i * 1.3) % 4) < 0.12, c.mood) : null}{legs(0, i)}<Rect x={-10} y={-22} width={20} height={26} fill="#000" fillOpacity={0.001} /></G>);
   });
   if (ctx.coffeeNow && !ctx.quiet) {
     const u = (t % 6) / 6;
@@ -630,5 +620,19 @@ export const Promenade = React.memo(function Promenade({ w, height = 70, fps, on
     const by = PY + 16 - Math.abs(Math.sin(t * 3)) * 3;
     els.push(<G key="gift" transform={`translate(${w / 2} ${by})`} onPress={ctx.openGift}><Rect x={-6} y={-6} width={12} height={10} fill="#E11D48" /><Rect x={-1} y={-6} width={2} height={10} fill="#FDE047" /><Rect x={-7} y={-8} width={14} height={3} fill="#BE123C" /></G>);
   }
-  return <View style={{ width: w, height }}>{deck}<Svg width={w} height={height} style={{ position: 'absolute', left: 0, top: 0 }}>{els}</Svg></View>;
+  // The walking crowd, on the native thread.
+  const walkers = [];
+  if (!ctx.quiet) {
+    const n = ctx.storm ? 2 : ctx.crowd === 'low' ? 1 : ctx.crowd === 'high' ? 5 : 3;
+    for (let i = 0; i < n; i += 1) {
+      const dir = i % 2 ? -1 : 1;
+      const c = ['#E11D48', '#60A5FA', '#34D399', '#A78BFA', '#FBBF24'][i % 5];
+      const bike = !ctx.storm && i % 3 === 1;
+      const y0 = (i % 2 ? lane2 : lane) - 24;
+      const fig = bike ? [<Circle key="w1" cx={5} cy={21.4} r={3.4} fill="none" stroke="#CBD5E1" />, <Circle key="w2" cx={19} cy={21.4} r={3.4} fill="none" stroke="#CBD5E1" />, <Path key="fr" d="M5 21.4 L11 16 L17 16 L19 21.4" stroke={c} strokeWidth={1.3} fill="none" />, <G key="rd" transform="translate(11 18)">{body('#1E293B', i)}</G>]
+        : [<G key="b" transform="translate(12 24)">{[...body(c, i), ...legs(0, i), ...(ctx.mood !== 'clear' && !ctx.snow && i % 2 ? [<Path key="um" d="M-9 -20 q9 -9 18 0Z" fill={['#EF4444', '#3B82F6', '#FACC15'][i % 3]} />] : [])]}</G>];
+      walkers.push(<Drift key={`wk${i}`} on={on && fps > 0} y={y0} width={24} height={28} from={dir > 0 ? -30 : w + 6} to={dir > 0 ? w + 6 : -30} dur={(ctx.storm ? 9 : bike ? 14 : 26 + i * 4) * 1000} phase={(i * 0.29) % 1} bob={bike ? 0 : 1} pointerEvents="none"><G transform={dir < 0 ? 'translate(24 0) scale(-1 1)' : undefined}>{fig}</G></Drift>);
+    }
+  }
+  return <View style={{ width: w, height, overflow: 'hidden' }}>{deck}{walkers}<Svg width={w} height={height} style={{ position: 'absolute', left: 0, top: 0 }}>{els}</Svg></View>;
 });

@@ -129,6 +129,7 @@ export const DEFAULTS = {
   doomAwayUntil: null, // after 5, he stays away until this date
   giftOpened: 0, // the record milestone whose gift you opened
   toruScarf: false,
+  recapHidden: null, // the year whose recap card on Reports you put away
   // 2.7, synced
   ritual: {}, // pay record id -> { stepId: record id or true }
 };

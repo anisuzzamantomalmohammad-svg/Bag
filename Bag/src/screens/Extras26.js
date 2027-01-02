@@ -299,9 +299,16 @@ export function YearRecapCard({ year: forced }) {
   const year = forced || recapYear();
   const r = useMemo(() => (year ? yearRecap(data, year, { flows }) : null), [flows, year]);
   if (!r) return null;
+  // You can put it away; the same figures stay in the year report.
+  if (!forced && String(data.recapHidden) === String(year)) return null;
   const cat = (id) => data.categories[id];
   return (
     <Card style={{ gap: 6, borderWidth: 1, borderColor: alpha(th.gold || '#F5C35B', 0.4) }}>
+      {!forced ? (
+        <Pressable onPress={() => { app.update({ recapHidden: year }); app.showToast && app.showToast(`Put away. ${year}'s figures stay in the Year report`); }} hitSlop={12} accessibilityRole="button" accessibilityLabel={`Hide ${year} in Bag`} style={{ position: 'absolute', right: 10, top: 10, width: 44, height: 44, alignItems: 'center', justifyContent: 'center', zIndex: 2 }}>
+          <T size={18} color={th.faint}>✕</T>
+        </Pressable>
+      ) : null}
       <T size={12} color={th.faint}>From {fmtShort(r.since)}</T>
       <T serif size={24}>{year} in Bag</T>
       <Line left="Cash in" right={money(r.in)} color={th.in} />
